@@ -1,36 +1,38 @@
 export const GAME_CONSTANTS = {
-  // Distance (in meters) for zone cycle
-  GALI_LENGTH_M: 750,
-  BRIDGE_LENGTH_M: 900,
-  ZONE_CYCLE_M: 1650,
-  TRANSITION_WINDOW_M: 80,
+  // Route milestones within a 1680m loop (meters)
+  GALI_END_M: 600,
+  APPROACH_END_M: 720,
+  BRIDGE_END_M: 1500,
+  ZONE_CYCLE_M: 1680,
+  BRIDGE_SPAWN_M: 760,
+  BRIDGE_DECK_ELEVATION: 6.4,
 
   // Road dimensions (world units = meters)
-  GALI_ROAD_WIDTH: 7.4, // 3 tight lanes
-  BRIDGE_ROAD_WIDTH: 11.2, // 4 wide lanes
+  GALI_ROAD_WIDTH: 7.8, // narrow 3-lane gali
+  BRIDGE_ROAD_WIDTH: 12.0, // wide 4-lane Howrah Bridge deck
 
-  // Speeds (world units/sec, 1 unit/sec ~ 2.4 km/h displayed)
-  BASE_SPEED: 17,
-  BOOST_SPEED: 31,
-  BRIDGE_SPEED_BONUS: 6,
-  BRAKE_SPEED: 9,
-  SPEED_DISPLAY_FACTOR: 2.3,
+  // Speeds (world units/sec)
+  BASE_SPEED: 18.5,
+  BOOST_SPEED: 33.5,
+  BRIDGE_SPEED_BONUS: 5.5,
+  BRAKE_SPEED: 9.0,
+  SPEED_DISPLAY_FACTOR: 2.35,
 
-  // Police checkpost speed limit (world units/sec)
-  POLICE_SAFE_SPEED: 15.5,
-  POLICE_SPEED_LIMIT_KMH: 35,
+  // Police checkpost speed limit
+  POLICE_SAFE_SPEED: 15.8,
+  POLICE_SPEED_LIMIT_KMH: 37,
   CHALLAN_PENALTY_INR: 500,
 
   // Economy
   BASE_FARE_INR: 30,
-  FARE_PER_METER: 0.42,
+  FARE_PER_METER: 0.45,
   HORN_BONUS_INR: 35,
-  NEAR_MISS_BONUS_INR: 50,
+  NEAR_MISS_BONUS_INR: 45,
 
   // Player handling
-  LATERAL_ACCEL: 34,
-  LATERAL_DAMPING: 10.5,
-  MAX_LATERAL_SPEED: 12.5,
+  LATERAL_ACCEL: 36,
+  LATERAL_DAMPING: 10.2,
+  MAX_LATERAL_SPEED: 13.0,
   AUTO_HALF_WIDTH: 0.68,
   AUTO_HALF_LENGTH: 1.35,
 
