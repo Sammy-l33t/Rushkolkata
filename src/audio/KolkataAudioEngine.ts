@@ -725,6 +725,81 @@ export class KolkataAudioEngine {
     hiss.stop(now + 0.34);
   }
 
+  public playCountdownBeep(isGo: boolean): void {
+    this.init();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = isGo ? "triangle" : "sine";
+    osc.frequency.setValueAtTime(isGo ? 880 : 440, now);
+    if (isGo) osc.frequency.exponentialRampToValueAtTime(1174.66, now + 0.14);
+    gain.gain.setValueAtTime(0.26, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (isGo ? 0.34 : 0.18));
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.36);
+  }
+
+  public playFireShot(): void {
+    this.init();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = "square";
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(210, now + 0.14);
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.17);
+  }
+
+  public playBumpSparks(): void {
+    this.init();
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(1850, now);
+    bp.Q.value = 1.4;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.28, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.sfxGain);
+    src.start(now);
+    src.stop(now + 0.15);
+  }
+
+  public playRivalWreck(): void {
+    this.init();
+    if (!this.ctx || !this.sfxGain) return;
+    this.playCrash();
+    const now = this.ctx.currentTime;
+    [520, 780].forEach((freq, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const t = now + 0.08 + idx * 0.06;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.22, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
   public playCrash(): void {
     this.init();
     if (!this.ctx || !this.sfxGain) return;

@@ -43,8 +43,8 @@ export function pickObstacleKind(
   const diff = DIFFICULTY_PRESETS[difficulty];
   const r = Math.random();
 
-  if (r < diff.nitroRate && lastKind !== "nitro-canister") {
-    return "nitro-canister";
+  if (r < diff.nitroRate && lastKind !== "nitro-canister" && lastKind !== "boost-ammo") {
+    return Math.random() < 0.65 ? "nitro-canister" : "boost-ammo";
   }
 
   const r2 = Math.random();
@@ -118,7 +118,7 @@ export function createObstacle(
     oncoming: false,
   };
 
-  if (kind === "nitro-canister") {
+  if (kind === "nitro-canister" || kind === "boost-ammo") {
     return {
       ...base,
       x: randX(),

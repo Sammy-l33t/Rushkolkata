@@ -12,6 +12,8 @@ import {
   getChevronSignTexture,
   getCityTowerTexture,
   getHaloSpriteTexture,
+  getHighwayGantryTexture,
+  getRedWhiteDividerTexture,
   getShopSignTexture,
   getSidewalkTileTexture,
   getStripedCurbTexture,
@@ -718,6 +720,39 @@ const CityFlyoverAndProps: React.FC<{
   );
 };
 
+/**
+ * Overhead Green Directional Highway Gantry (Bengali + English)
+ */
+const DirectionalGantry: React.FC<{
+  roadWidth: number;
+  variant: "howrah" | "esplanade" | "shyambazar";
+}> = ({ roadWidth, variant }) => {
+  const tex = useMemo(() => getHighwayGantryTexture(variant), [variant]);
+  const postX = roadWidth * 0.5 + 0.55;
+
+  return (
+    <group position={[0, 0, -5]}>
+      {/* Twin Steel Gantry Columns */}
+      {([-1, 1] as const).map((side) => (
+        <mesh key={side} position={[side * postX, 3.4, 0]}>
+          <cylinderGeometry args={[0.14, 0.17, 6.8, 10]} />
+          <meshStandardMaterial color="#475569" metalness={0.65} roughness={0.4} />
+        </mesh>
+      ))}
+      {/* Truss Cross-Beam */}
+      <mesh position={[0, 6.45, 0]}>
+        <boxGeometry args={[postX * 2 + 0.5, 0.28, 0.28]} />
+        <meshStandardMaterial color="#64748B" metalness={0.65} roughness={0.38} />
+      </mesh>
+      {/* Green Bengali/English Directional Signboard */}
+      <mesh position={[0, 6.45, 0.22]}>
+        <boxGeometry args={[Math.min(9.6, roadWidth * 0.88), 2.1, 0.14]} />
+        <meshStandardMaterial map={tex} roughness={0.45} />
+      </mesh>
+    </group>
+  );
+};
+
 const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
   segIndex,
   highDetail,
@@ -729,6 +764,10 @@ const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
   const curbTex = useMemo(() => {
     if (typeof document === "undefined") return null;
     return getStripedCurbTexture();
+  }, []);
+  const dividerTex = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    return getRedWhiteDividerTexture();
   }, []);
   const sidewalkTex = useMemo(() => {
     if (typeof document === "undefined") return null;
@@ -810,6 +849,28 @@ const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
             )}
           </group>
         ))}
+
+        {/* Red-and-White Striped Median Divider on wider stretches */}
+        {(isBridgeDominant || isParkDominant) && (
+          <mesh position={[0, 0.14, 0]}>
+            <boxGeometry args={[0.26, 0.26, SEG_LEN - 2.4]} />
+            <meshStandardMaterial map={dividerTex} roughness={0.55} />
+          </mesh>
+        )}
+
+        {/* Overhead Green Directional Highway Gantries (Bengali + English) */}
+        {segIndex > 0 && segIndex % 5 === 3 && (
+          <DirectionalGantry
+            roadWidth={roadWidth}
+            variant={
+              isBridgeDominant
+                ? "esplanade"
+                : isParkDominant
+                  ? "shyambazar"
+                  : "howrah"
+            }
+          />
+        )}
 
         {!isBridgeDominant && !isParkDominant && (
           <group>
@@ -940,9 +1001,9 @@ export const KolkataEnvironment: React.FC<KolkataEnvironmentProps> = ({
 
     const { bridgeFactor, parkFactor, elevation } = getZoneStateAtDistance(dist);
 
-    const galiSky = new THREE.Color("#88A7CC");
-    const bridgeSky = new THREE.Color("#6D88AD");
-    const parkSky = new THREE.Color("#323B60");
+    const galiSky = new THREE.Color("#7FA1CE");
+    const bridgeSky = new THREE.Color("#748CB8");
+    const parkSky = new THREE.Color("#4F4E7B");
 
     const skyColor = galiSky
       .clone()
@@ -951,17 +1012,22 @@ export const KolkataEnvironment: React.FC<KolkataEnvironmentProps> = ({
 
     scene.background = skyColor;
     if (scene.fog instanceof THREE.FogExp2) {
-      scene.fog.color.copy(skyColor.clone().lerp(new THREE.Color("#DDD0BE"), 0.52));
-      scene.fog.density = 0.0058 - bridgeFactor * 0.0012;
+      // Warm golden-hour peach-violet horizon fog so dark asphalt & rivals pop
+      const horizonFog = new THREE.Color("#E2AC98").lerp(
+        new THREE.Color("#8B74A6"),
+        Math.min(1, bridgeFactor * 0.45 + parkFactor * 0.85)
+      );
+      scene.fog.color.copy(horizonFog);
+      scene.fog.density = 0.0056 - bridgeFactor * 0.001;
     }
 
     if (sunRef.current) {
       sunRef.current.position.set(22, elevation + 32, playerZRef.current - 16);
       sunRef.current.color
-        .set("#FFF1D6")
-        .lerp(new THREE.Color("#FFE4B8"), bridgeFactor * 0.5)
+        .set("#FFE3B3")
+        .lerp(new THREE.Color("#FFD5A1"), bridgeFactor * 0.5)
         .lerp(new THREE.Color("#F9A8D4"), parkFactor * 0.35);
-      sunRef.current.intensity = 1.95 - parkFactor * 0.35;
+      sunRef.current.intensity = 1.98 - parkFactor * 0.3;
     }
   });
 

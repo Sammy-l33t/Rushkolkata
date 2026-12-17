@@ -1,12 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   CalendarCheck2,
   Camera,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  Crosshair,
   Flag,
   Flame,
   Layers,
@@ -17,14 +21,15 @@ import {
   Play,
   RotateCcw,
   Settings,
-  Shield,
   ShieldAlert,
   SlidersHorizontal,
   Star,
   Trophy,
+  Undo2,
   VolumeX,
   Wind,
   Wrench,
+  Zap,
 } from "lucide-react";
 import { AutoSpec, KOLKATA_AUTOS } from "@/data/autos";
 import { GameSettings } from "@/data/playerProgress";
@@ -33,12 +38,16 @@ import {
   DifficultyId,
   HomeTab,
   HudSnapshot,
+  RaceSubPhase,
   RouteStageId,
   TrackId,
 } from "@/types/game";
 
 interface GameHudProps {
   hud: HudSnapshot;
+  raceSubPhase: RaceSubPhase;
+  loadingPct: number;
+  loadingStatus: string;
   isPaused: boolean;
   sceneReady: boolean;
   streakDay: number;
@@ -61,11 +70,12 @@ interface GameHudProps {
   onCycleCamera: () => void;
   onToggleMute: () => void;
   onTogglePause: () => void;
+  onDismissGuide: () => void;
   onStartRace: () => void;
   onRestart: () => void;
   onReturnHome: () => void;
   onTouchInput: (
-    key: "left" | "right" | "accelerate" | "brake" | "horn" | "drift",
+    key: "left" | "right" | "accelerate" | "brake" | "horn" | "drift" | "fire" | "rearView",
     active: boolean
   ) => void;
 }
@@ -91,19 +101,16 @@ function formatLapTime(sec: number): string {
   return `${mins}:${String(secs).padStart(2, "0")}.${String(hundredths).padStart(2, "0")}`;
 }
 
-/**
- * Closed-loop circuit points (0..100 SVG space) for the Tiny Top-Right Lap Map
- */
 const CIRCUIT_POINTS: Array<[number, number]> = [
-  [22, 78], // Start / North Kolkata Gali
-  [48, 42], // Straight up toward Strand Rd
-  [66, 18], // Strand Road Approach curve
-  [76, 22], // North tip (Howrah Bridge entry)
-  [70, 38], // Howrah Bridge span
-  [84, 58], // East loop (Park Street)
-  [84, 72], // Esplanade hairpin
-  [54, 70], // Back straight
-  [22, 78], // Close loop
+  [22, 78],
+  [48, 42],
+  [66, 18],
+  [76, 22],
+  [70, 38],
+  [84, 58],
+  [84, 72],
+  [54, 70],
+  [22, 78],
 ];
 
 function sampleCircuitPoint(progress: number): { x: number; y: number } {
@@ -121,36 +128,26 @@ function sampleCircuitPoint(progress: number): { x: number; y: number } {
 }
 
 /**
- * Compact Top-Right Street-Circuit Tiny Lap Map (matching autorush.autos screenshot)
+ * Top-Right Live Route Mini-Map with checkered start line + player & 7 CPU rivals
  */
 const TinyLapMap: React.FC<{ hud: HudSnapshot }> = ({ hud }) => {
   const playerPt = sampleCircuitPoint(hud.routeProgress);
-  const rival1 = sampleCircuitPoint(hud.routeProgress + 0.08);
-  const rival2 = sampleCircuitPoint(hud.routeProgress + 0.19);
   const pointsAttr = CIRCUIT_POINTS.map(([x, y]) => `${x},${y}`).join(" ");
   const bridgeSectorAttr = CIRCUIT_POINTS.slice(2, 6)
     .map(([x, y]) => `${x},${y}`)
     .join(" ");
+  const startLinePt = sampleCircuitPoint(0);
 
   return (
-    <div className="pointer-events-auto relative h-28 w-28 overflow-hidden rounded-2xl border-2 border-zinc-900/80 bg-[#ECEEEB] shadow-lg sm:h-32 sm:w-32">
-      <svg viewBox="0 0 100 100" className="h-full w-full" aria-label="Tiny lap map">
-        {/* Stylized pale green Kolkata parks & Maidan */}
+    <div className="pointer-events-auto relative h-28 w-28 overflow-hidden rounded-2xl border-2 border-zinc-900/85 bg-[#ECEEEB] shadow-lg sm:h-32 sm:w-32">
+      <svg viewBox="0 0 100 100" className="h-full w-full" aria-label="Live route mini-map">
         <rect x="0" y="0" width="100" height="100" fill="#ECEEEB" />
         <polygon points="8,12 42,8 36,36 10,32" fill="#DCEBD4" />
         <polygon points="48,54 78,48 76,68 48,66" fill="#DCEBD4" />
-        {/* Hooghly river blue ribbon */}
-        <path
-          d="M 54 0 Q 68 35 60 100"
-          stroke="#BFD9EC"
-          strokeWidth="10"
-          fill="none"
-        />
-        {/* Subtle feeder neighborhood streets */}
+        <path d="M 54 0 Q 68 35 60 100" stroke="#BFD9EC" strokeWidth="10" fill="none" />
         <line x1="0" y1="52" x2="100" y2="38" stroke="#FFFFFF" strokeWidth="2.5" />
         <line x1="34" y1="0" x2="46" y2="100" stroke="#FFFFFF" strokeWidth="2" />
 
-        {/* Closed-loop circuit dark outline + blue road */}
         <polyline
           points={pointsAttr}
           fill="none"
@@ -167,7 +164,6 @@ const TinyLapMap: React.FC<{ hud: HudSnapshot }> = ({ hud }) => {
           strokeLinejoin="round"
           strokeLinecap="round"
         />
-        {/* Highlighted Howrah Bridge orange sector */}
         <polyline
           points={bridgeSectorAttr}
           fill="none"
@@ -177,7 +173,15 @@ const TinyLapMap: React.FC<{ hud: HudSnapshot }> = ({ hud }) => {
           strokeLinecap="round"
         />
 
-        {/* Upcoming Police checkpost markers */}
+        {/* Checkered Start Line Marker */}
+        <g transform={`translate(${startLinePt.x - 4}, ${startLinePt.y - 4})`}>
+          <rect x="0" y="0" width="4" height="4" fill="#FFFFFF" />
+          <rect x="4" y="0" width="4" height="4" fill="#18181B" />
+          <rect x="0" y="4" width="4" height="4" fill="#18181B" />
+          <rect x="4" y="4" width="4" height="4" fill="#FFFFFF" />
+        </g>
+
+        {/* Police checkposts */}
         {hud.policeMarkers.map((pm) => {
           const pt = sampleCircuitPoint(pm.routeProgress);
           return (
@@ -185,43 +189,121 @@ const TinyLapMap: React.FC<{ hud: HudSnapshot }> = ({ hud }) => {
               key={pm.id}
               cx={pt.x}
               cy={pt.y}
-              r="3.3"
+              r="3.2"
               fill="#DC2626"
               stroke="#FFFFFF"
-              strokeWidth="1"
+              strokeWidth="0.9"
             />
           );
         })}
 
-        {/* Rival markers */}
-        <circle cx={rival1.x} cy={rival1.y} r="2.7" fill="#64748B" stroke="#FFFFFF" strokeWidth="0.8" />
-        <circle cx={rival2.x} cy={rival2.y} r="2.7" fill="#64748B" stroke="#FFFFFF" strokeWidth="0.8" />
+        {/* All 7 Live CPU Rival Colored Dots */}
+        {hud.rivalDots.map((r) => {
+          const pt = sampleCircuitPoint(r.routeProgress);
+          return (
+            <circle
+              key={r.id}
+              cx={pt.x}
+              cy={pt.y}
+              r={r.wrecked ? "2.1" : "3.0"}
+              fill={r.wrecked ? "#71717A" : r.color}
+              stroke="#FFFFFF"
+              strokeWidth="0.8"
+            />
+          );
+        })}
 
-        {/* Live Player Auto Marker */}
+        {/* Player Marker */}
         <circle
           cx={playerPt.x}
           cy={playerPt.y}
           r="5.2"
           fill="#FF5E3A"
           stroke="#FFFFFF"
-          strokeWidth="1.5"
+          strokeWidth="1.6"
         />
 
-        {/* North Compass N */}
         <g transform="translate(88, 12)">
           <polygon points="0,-6 3.5,3 0,1 -3.5,3" fill="#18181B" />
-          <text
-            x="0"
-            y="10"
-            textAnchor="middle"
-            fontSize="7"
-            fontWeight="bold"
-            fill="#18181B"
-          >
+          <text x="0" y="10" textAnchor="middle" fontSize="7" fontWeight="bold" fill="#18181B">
             N
           </text>
         </g>
       </svg>
+    </div>
+  );
+};
+
+/**
+ * Left Telemetry Widget: Speedometer + Gear (1-6) + Curved RPM Arc Bar
+ */
+const LeftTelemetryWidget: React.FC<{ hud: HudSnapshot }> = ({ hud }) => {
+  const radius = 32;
+  const startAngle = -140;
+  const endAngle = 40;
+  const totalSpan = endAngle - startAngle;
+  const activeSpan = totalSpan * Math.max(0.06, Math.min(1, hud.rpmRatio));
+
+  const polarToCartesian = (cx: number, cy: number, r: number, deg: number) => {
+    const rad = ((deg - 90) * Math.PI) / 180;
+    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+  };
+
+  const describeArc = (cx: number, cy: number, r: number, a0: number, a1: number) => {
+    const start = polarToCartesian(cx, cy, r, a1);
+    const end = polarToCartesian(cx, cy, r, a0);
+    const largeArc = a1 - a0 <= 180 ? "0" : "1";
+    return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 0 ${end.x} ${end.y}`;
+  };
+
+  return (
+    <div className="pointer-events-none fixed top-1/2 left-3 z-20 -translate-y-4 select-none sm:left-7">
+      <div className="relative flex items-center gap-2">
+        <svg viewBox="0 0 82 82" className="h-24 w-24 overflow-visible sm:h-28 sm:w-28">
+          <path
+            d={describeArc(41, 41, radius, startAngle, endAngle)}
+            fill="none"
+            stroke="rgba(15, 23, 42, 0.78)"
+            strokeWidth="8"
+            strokeLinecap="round"
+          />
+          <path
+            d={describeArc(41, 41, radius, startAngle, startAngle + activeSpan)}
+            fill="none"
+            stroke={hud.rpmRatio > 0.85 ? "#FF4D8D" : "#00E5B4"}
+            strokeWidth="6"
+            strokeLinecap="round"
+          />
+        </svg>
+
+        <div className="absolute inset-0 flex flex-col items-center justify-center pl-2 pt-2">
+          <div className="flex items-center gap-1">
+            <span className="rounded bg-[#FF5E3A] px-1.5 font-display text-[10px] font-bold text-white">
+              G{hud.gear}
+            </span>
+          </div>
+          <div className="logo-stroke-shadow font-display text-3xl font-bold italic leading-none text-white tabular-nums sm:text-4xl">
+            {hud.speedKmh}
+          </div>
+          <div className="logo-stroke-shadow font-display text-[10px] font-bold text-zinc-100">
+            km/h
+          </div>
+        </div>
+      </div>
+
+      {/* N2O & Fire Ammo Bars */}
+      <div className="-mt-1 ml-2 w-24 space-y-1">
+        <div className="h-2 w-full overflow-hidden rounded-full border border-zinc-900 bg-zinc-950/85 p-0.5">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-[#22C55E] to-[#00E5B4] transition-[width] duration-100"
+            style={{ width: `${hud.nitroCharge}%` }}
+          />
+        </div>
+        <div className="flex items-center justify-between px-0.5 font-mono text-[10px] font-bold text-zinc-100">
+          <span className="text-[#00E5B4]">N2O {hud.nitroCharge}%</span>
+          <span className="text-[#FFB830]">F:{hud.fireAmmo}</span>
+        </div>
+      </div>
     </div>
   );
 };
@@ -288,6 +370,9 @@ const TrackThumbnail: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
 
 export const GameHud: React.FC<GameHudProps> = ({
   hud,
+  raceSubPhase,
+  loadingPct,
+  loadingStatus,
   isPaused,
   sceneReady,
   streakDay,
@@ -310,19 +395,29 @@ export const GameHud: React.FC<GameHudProps> = ({
   onCycleCamera,
   onToggleMute,
   onTogglePause,
+  onDismissGuide,
   onStartRace,
   onRestart,
   onReturnHome,
   onTouchInput,
 }) => {
   const [setupOpen, setSetupOpen] = useState(false);
+  const [goalsExpanded, setGoalsExpanded] = useState(true);
+
+  // Auto-collapse 3-star goals card shortly after racing begins
+  useEffect(() => {
+    if (hud.phase === "playing" && hud.countdownStep === -1 && hud.lapTimeSec > 6.5) {
+      const timer = setTimeout(() => setGoalsExpanded(false), 10);
+      return () => clearTimeout(timer);
+    }
+  }, [hud.phase, hud.countdownStep, hud.lapTimeSec]);
+
   const diffConfig = DIFFICULTY_PRESETS[difficulty];
 
-  // HOME SCREEN OVERLAY (zero coin sections, every map & auto playable)
+  // HOME SCREEN OVERLAY
   if (hud.phase === "menu") {
     return (
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between">
-        {/* Top Bar: Tilted Logo + Day Streak + Mute */}
         <div className="flex items-start justify-between gap-2 px-3 pt-3 sm:px-6 sm:pt-4">
           <div className="pointer-events-auto select-none">
             <div className="-rotate-3 leading-none">
@@ -346,9 +441,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             >
               <Flame className="h-3.5 w-3.5 text-[#FF5E3A]" />
               <span>DAY {streakDay}</span>
-              {!claimedToday && (
-                <span className="h-2 w-2 rounded-full bg-[#00E5B4]" />
-              )}
+              {!claimedToday && <span className="h-2 w-2 rounded-full bg-[#00E5B4]" />}
             </button>
 
             <button
@@ -366,7 +459,6 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         </div>
 
-        {/* Lower Showcase Dock: Auto Switcher + All-Playable Track Cards + CTA + Bottom Nav */}
         <div className="pointer-events-none flex flex-col items-center gap-2.5 px-3 pb-2 sm:px-6">
           {/* Auto Switcher Bar */}
           <div className="pointer-events-auto glass-indigo flex w-full max-w-md items-center justify-between gap-2 rounded-2xl px-2.5 py-2">
@@ -423,7 +515,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             </button>
           </div>
 
-          {/* Track Cards Panel (All 3 Kolkata Maps Unlocked & Playable) */}
+          {/* All-Playable Track Cards Panel */}
           <div className="pointer-events-auto glass-indigo w-full max-w-2xl rounded-2xl p-3">
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 rounded-full border border-white/20 bg-[#080A18] px-3 py-1 text-xs font-bold text-zinc-100">
@@ -492,7 +584,6 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           </div>
 
-          {/* Difficulty Drawer */}
           {setupOpen && (
             <div className="pointer-events-auto glass-indigo w-full max-w-2xl rounded-2xl p-3">
               <div className="mb-2 flex items-center justify-between text-xs">
@@ -567,7 +658,6 @@ export const GameHud: React.FC<GameHudProps> = ({
             </button>
           </div>
 
-          {/* Bottom Navigation Bar */}
           <nav className="pointer-events-auto glass-indigo grid w-full max-w-2xl grid-cols-5 rounded-2xl px-2 py-1.5">
             {[
               { id: "race" as HomeTab, label: "Race", icon: Flag },
@@ -610,7 +700,82 @@ export const GameHud: React.FC<GameHudProps> = ({
     );
   }
 
-  // IN-RACE & GAME OVER HUD (matching Screenshot_2026-12-17-12-37-47-503_com.android.chrome.jpg)
+  // PRE-RACE LOADING SCREEN (Diagonal-striped coral-gold progress bar over blurred gameplay preview)
+  if (hud.phase === "playing" && raceSubPhase === "loading") {
+    return (
+      <div className="pointer-events-auto fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#070815]/65 p-6 backdrop-blur-md">
+        <div className="w-full max-w-md rounded-3xl border border-white/20 bg-[#0D0F22]/90 p-6 text-center shadow-2xl">
+          <div className="logo-stroke-shadow font-display text-3xl font-bold italic tracking-wider text-[#FFD94A] uppercase">
+            {selectedTrack.name}
+          </div>
+          <div className="mt-1 font-display text-xs font-bold tracking-[0.2em] text-[#00E5B4] uppercase">
+            {selectedAuto.name} · {diffConfig.label}
+          </div>
+
+          <div className="mt-6 h-4 w-full overflow-hidden rounded-full border border-white/25 bg-[#070815] p-0.5">
+            <div
+              className="h-full rounded-full transition-[width] duration-150"
+              style={{
+                width: `${loadingPct}%`,
+                backgroundImage:
+                  "repeating-linear-gradient(-45deg, #FF5E3A, #FF5E3A 12px, #FFB830 12px, #FFB830 24px)",
+              }}
+            />
+          </div>
+
+          <div className="mt-3 flex items-center justify-between font-mono text-xs text-zinc-300">
+            <span>{loadingStatus}</span>
+            <span className="font-bold text-[#FFB830] tabular-nums">{loadingPct}%</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // FIRST-ENTRY COMIC GUIDE POPUP (Dada / Didi in Banglish)
+  if (hud.phase === "playing" && raceSubPhase === "guide") {
+    const personaName = settings.guidePersona === "dada" ? "DADA" : "DIDI";
+    const guideQuote =
+      selectedTrack.id === "north-gali"
+        ? "NOTUN RASTA! Prottek level-e 3-te star jitte hobe: Top 3, Wreck 1 auto aar Target Time!"
+        : selectedTrack.id === "howrah-bridge"
+          ? "HOWRAH BRIDGE! Hawa samlao, Police checkpost-e S chepe slow koro ba gap diye kato!"
+          : "PARK STREET NIGHT! Tram line-e slipstream dhoro aar F chepe rival-der wreck koro!";
+
+    return (
+      <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
+        <div className="w-full max-w-md rounded-3xl border-4 border-zinc-950 bg-[#FFFBEB] p-6 text-zinc-950 shadow-[0_10px_0_#FF2E93]">
+          <div className="flex items-center gap-3">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 border-zinc-950 bg-gradient-to-br from-[#FF4D8D] to-[#FFB830] font-display text-lg font-bold italic text-white shadow">
+              {personaName}
+            </div>
+            <div>
+              <div className="inline-block rounded bg-zinc-950 px-2 py-0.5 font-display text-[10px] font-bold tracking-widest text-[#FFD94A] uppercase">
+                KOLKATA RACE BRIEF
+              </div>
+              <h3 className="mt-0.5 font-display text-xl font-bold italic uppercase">
+                {selectedTrack.name}
+              </h3>
+            </div>
+          </div>
+
+          <div className="relative mt-4 rounded-2xl border-2 border-zinc-950 bg-white p-4 font-sans text-sm font-semibold leading-snug text-zinc-900">
+            &ldquo;{guideQuote}&rdquo;
+          </div>
+
+          <button
+            type="button"
+            onClick={onDismissGuide}
+            className="arcade-cta-gradient mt-5 w-full rounded-2xl border-2 border-zinc-950 py-3 font-display text-lg font-bold italic tracking-wider text-white shadow-md transition-transform active:scale-95"
+          >
+            TAP TO CONTINUE
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // IN-RACE & GAME OVER HUD
   const stageLabel = STAGE_LABELS[hud.routeStage];
   const touchBtnSizeClass =
     settings.touchSize === "S"
@@ -621,7 +786,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-5">
-      {/* Motion Blur Speed Streaks Overlay */}
+      {/* Motion Blur Speed Streaks */}
       {settings.motionBlur && hud.phase === "playing" && !isPaused && hud.speedKmh > 62 && (
         <div
           className="motion-blur-streaks pointer-events-none fixed inset-0 z-0 transition-opacity duration-200"
@@ -629,7 +794,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       )}
 
-      {/* Dramatic Police Siren Flash Overlay */}
+      {/* Police Siren Flash */}
       {hud.policeFlash > 0.02 && (
         <div
           className="pointer-events-none fixed inset-0 z-10 transition-opacity duration-75"
@@ -643,9 +808,30 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       )}
 
-      {/* TOP BAR: Position + Lap Timer (Left) | Music + Pause + Tiny Lap Map (Right) */}
+      {/* Auto-Lock Red Corner-Bracket Targeting Reticle [ ] */}
+      {hud.phase === "playing" && hud.countdownStep === -1 && hud.targetReticle.visible && (
+        <div
+          className="pointer-events-none fixed z-10 -translate-x-1/2 -translate-y-1/2 transition-[left,top] duration-75"
+          style={{
+            left: `${hud.targetReticle.xPct}%`,
+            top: `${hud.targetReticle.yPct}%`,
+          }}
+        >
+          <div className="relative h-14 w-14">
+            <span className="absolute top-0 left-0 h-3.5 w-3.5 border-t-[3px] border-l-[3px] border-red-500" />
+            <span className="absolute top-0 right-0 h-3.5 w-3.5 border-t-[3px] border-r-[3px] border-red-500" />
+            <span className="absolute bottom-0 left-0 h-3.5 w-3.5 border-b-[3px] border-l-[3px] border-red-500" />
+            <span className="absolute right-0 bottom-0 h-3.5 w-3.5 border-r-[3px] border-b-[3px] border-red-500" />
+          </div>
+          <div className="mt-0.5 text-center font-mono text-[9px] font-bold text-red-400">
+            LOCK [F]
+          </div>
+        </div>
+      )}
+
+      {/* TOP BAR */}
       <div className="relative z-20 flex items-start justify-between gap-3">
-        {/* Top-Left Arcade Position, Lap & Timer */}
+        {/* Top-Left: Rank, Lap, Timer + Collapsible 3-Star Goals */}
         <div className="pointer-events-auto select-none">
           <div className="flex items-baseline gap-2.5">
             <div className="logo-stroke-shadow font-display text-3xl font-bold italic text-white tabular-nums sm:text-4xl">
@@ -666,24 +852,53 @@ export const GameHud: React.FC<GameHudProps> = ({
             {formatLapTime(hud.lapTimeSec)}
           </div>
 
-          <div className="mt-1.5 inline-flex items-center gap-2 rounded-full border border-white/20 bg-zinc-950/65 px-2.5 py-0.5 text-[11px] text-zinc-100 backdrop-blur-sm">
-            <span>{stageLabel}</span>
-            <span className="text-zinc-500">·</span>
-            <span className="font-mono font-bold text-[#FFB830] tabular-nums">
-              {"\u20B9"}
-              {hud.fareInr.toLocaleString("en-IN")}
-            </span>
-            {hud.maxArmour > 1 && (
-              <span className="flex items-center gap-0.5 font-mono text-[#00E5B4]">
-                <Shield className="h-3 w-3" />
-                {hud.armourLeft}
-              </span>
-            )}
-          </div>
+          {/* Collapsible 3-Star Goals Card */}
+          {hud.phase === "playing" && (
+            <div className="mt-2 w-52">
+              <button
+                type="button"
+                onClick={() => setGoalsExpanded((g) => !g)}
+                className="flex items-center gap-1.5 rounded-full border border-white/20 bg-[#0D0F22]/80 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-200 backdrop-blur-sm"
+              >
+                <Star className="h-3 w-3 fill-[#FFB830] text-[#FFB830]" />
+                <span>3-Star Goals</span>
+                {goalsExpanded ? (
+                  <ChevronUp className="h-3 w-3" />
+                ) : (
+                  <ChevronDown className="h-3 w-3" />
+                )}
+              </button>
+              {goalsExpanded && (
+                <div className="mt-1 space-y-1 rounded-xl border border-white/15 bg-[#0D0F22]/80 p-2 text-[11px] backdrop-blur-md">
+                  {[
+                    { label: "Finish in top 3", done: hud.starGoals.finishTop3 },
+                    { label: "Wreck 1 auto", done: hud.starGoals.wreckOne },
+                    {
+                      label: `Finish under ${formatLapTime(hud.targetTimeSec)}`,
+                      done: hud.starGoals.underTargetTime,
+                    },
+                  ].map((g) => (
+                    <div key={g.label} className="flex items-center gap-1.5">
+                      <span
+                        className={`flex h-3.5 w-3.5 items-center justify-center rounded-full ${
+                          g.done ? "bg-[#00E5B4] text-zinc-950" : "bg-white/15 text-transparent"
+                        }`}
+                      >
+                        <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                      </span>
+                      <span className={g.done ? "text-[#00E5B4]" : "text-zinc-200"}>
+                        {g.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Top-Right Music + Camera + Pause + Tiny Lap Map Directly Underneath */}
-        <div className="pointer-events-auto flex flex-col items-end gap-2">
+        {/* Top-Right: Music + Camera + Pause + Tiny Lap Map + Fare Pill Underneath */}
+        <div className="pointer-events-auto flex flex-col items-end gap-1.5">
           <div className="flex items-center gap-2">
             {settings.showFps && (
               <div className="rounded-full border border-white/20 bg-zinc-950/75 px-2.5 py-1 font-mono text-[11px] font-bold text-[#00E5B4] tabular-nums">
@@ -724,39 +939,41 @@ export const GameHud: React.FC<GameHudProps> = ({
             </button>
           </div>
 
-          {/* Tiny Lap Map in Top-Right Screen */}
           <TinyLapMap hud={hud} />
+
+          {/* Fare / Score Pill Directly Underneath Mini-Map */}
+          <div className="flex items-center gap-2 rounded-full border border-white/20 bg-[#0D0F22]/85 px-3 py-1 font-mono text-xs font-bold text-[#FFB830] shadow backdrop-blur-sm tabular-nums">
+            <span>{stageLabel}</span>
+            <span className="text-zinc-500">·</span>
+            <span>
+              {"\u20B9"}
+              {hud.fareInr.toLocaleString("en-IN")}
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Floating Left Speedometer + Nitro Bar (matching screenshot) */}
-      {hud.phase === "playing" && (
-        <div className="pointer-events-none fixed top-1/2 left-4 z-20 -translate-y-4 select-none sm:left-8">
-          <div className="logo-stroke-shadow font-display text-4xl font-bold italic leading-none text-white tabular-nums sm:text-5xl">
-            {hud.speedKmh}
+      {/* Left Telemetry Widget: Speedometer + Gear (1-6) + Curved RPM Arc */}
+      {hud.phase === "playing" && <LeftTelemetryWidget hud={hud} />}
+
+      {/* Sweeping Grid Countdown Overlay (3 -> 2 -> 1 -> CHOLO!) */}
+      {hud.phase === "playing" && hud.countdownStep >= 0 && (
+        <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center">
+          <div className="logo-stroke-shadow font-display text-6xl font-bold italic tracking-wider text-[#FFD94A] uppercase sm:text-8xl">
+            {hud.countdownStep > 0 ? hud.countdownStep : "CHOLO! (চলো!)"}
           </div>
-          <div className="logo-stroke-shadow mt-0.5 font-display text-xs font-bold text-zinc-100">
-            km/h
-          </div>
-          {/* Nitro Bar */}
-          <div className="mt-1.5 h-2.5 w-24 overflow-hidden rounded-full border border-zinc-900 bg-zinc-950/85 p-0.5">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#22C55E] to-[#00E5B4] transition-[width] duration-100"
-              style={{ width: `${hud.nitroCharge}%` }}
-            />
-          </div>
-          {hud.zone === "howrah-bridge" && (
-            <div className="mt-1 flex items-center gap-1 font-mono text-[10px] font-bold text-[#00E5B4]">
-              <Wind className="h-3 w-3" />
-              <span>{Math.abs(hud.crosswindForce * 12).toFixed(0)} km/h wind</span>
-            </div>
-          )}
         </div>
       )}
 
-      {/* Center Warnings & Guide Callouts */}
-      {hud.phase === "playing" && !isPaused && (
+      {/* Center Warnings, SLIPSTREAM Banner & Alerts */}
+      {hud.phase === "playing" && !isPaused && hud.countdownStep === -1 && (
         <div className="relative z-20 mx-auto flex w-full max-w-md flex-col items-center gap-2">
+          {hud.isSlipstream && (
+            <div className="logo-stroke-shadow rounded-full border border-[#00E5B4]/70 bg-[#0D0F22]/85 px-5 py-1 font-display text-lg font-bold italic tracking-wider text-[#00E5B4] uppercase shadow-lg">
+              SLIPSTREAM! +12% SPEED
+            </div>
+          )}
+
           {hud.nearPolice && (
             <div className="flex items-center gap-2.5 rounded-xl border border-red-500/45 bg-[#0D0F22]/90 px-4 py-2 text-xs text-zinc-100 backdrop-blur-md">
               <ShieldAlert className="h-4 w-4 text-red-400" />
@@ -799,7 +1016,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Pause Overlay */}
+      {/* Pause Modal */}
       {hud.phase === "playing" && isPaused && (
         <div className="pointer-events-auto glass-indigo relative z-30 mx-auto my-auto w-full max-w-xs rounded-3xl p-6 text-center shadow-2xl">
           <h2 className="font-display text-2xl font-bold italic tracking-wider text-[#FFD94A] uppercase">
@@ -838,13 +1055,13 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Race Complete / Game Over Overlay (no coin clutter) */}
+      {/* Race Complete / Game Over Modal */}
       {hud.phase === "gameover" && (
         <div className="pointer-events-auto glass-indigo relative z-30 mx-auto my-auto w-full max-w-md rounded-3xl p-6 shadow-2xl sm:p-7">
           <div className="flex items-center justify-between">
             <div>
               <div className="text-xs font-medium text-zinc-400">
-                {selectedTrack.name} · {diffConfig.label}
+                {selectedTrack.name} · {diffConfig.label} · #{hud.racePosition}/8
               </div>
               <h2 className="mt-1 font-display text-2xl font-bold italic tracking-wider text-[#FFD94A] uppercase">
                 {hud.raceFinished ? "RACE COMPLETE" : "METER STOPPED"}
@@ -887,9 +1104,9 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-[#080A18]/85 p-3">
-              <div className="text-[11px] text-zinc-400">Distance / N2O</div>
+              <div className="text-[11px] text-zinc-400">Wrecks / N2O</div>
               <div className="mt-0.5 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
-                {hud.distanceKm.toFixed(2)} km · {hud.nitroCollectedThisRun} N2O
+                {hud.wrecksCount} wrecked · {hud.nitroCollectedThisRun} N2O
               </div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-[#080A18]/85 p-3">
@@ -920,76 +1137,127 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Bottom Controls Hint & Touch Controls */}
+      {/* Bottom Desktop Legend + Responsive Touch Controls (matching screenshot) */}
       <div className="relative z-20 flex items-end justify-between gap-4">
         {hud.phase === "playing" && (
           <>
-            <div className="glass-indigo hidden items-center gap-3 rounded-xl px-3 py-1.5 text-[11px] text-zinc-300 sm:flex">
+            <div className="glass-indigo hidden items-center gap-3 rounded-xl px-3 py-1.5 text-[11px] text-zinc-300 md:flex">
               <span><kbd className="font-mono text-[#FFB830]">W</kbd> Gas</span>
               <span><kbd className="font-mono text-[#FFB830]">S</kbd> Brake</span>
               <span><kbd className="font-mono text-[#FFB830]">A/D</kbd> Steer</span>
               <span><kbd className="font-mono text-[#FFB830]">Shift</kbd> Drift</span>
-              <span><kbd className="font-mono text-[#00E5B4]">Space</kbd> Horn/N2O</span>
+              <span><kbd className="font-mono text-[#00E5B4]">Space</kbd> N2O</span>
+              <span><kbd className="font-mono text-red-400">F</kbd> Fire</span>
               <span><kbd className="font-mono text-zinc-200">C</kbd> Cam</span>
               <span><kbd className="font-mono text-zinc-200">B</kbd> Rear</span>
             </div>
 
+            {/* Responsive Touch Buttons (matching autorush.autos mobile layout) */}
             <div
-              className={`pointer-events-auto flex w-full items-center justify-between sm:hidden ${
+              className={`pointer-events-auto flex w-full items-end justify-between md:hidden ${
                 settings.leftHanded ? "flex-row-reverse" : ""
               }`}
               style={{ opacity: settings.touchOpacity / 100 }}
             >
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onPointerDown={() => onTouchInput("left", true)}
-                  onPointerUp={() => onTouchInput("left", false)}
-                  onPointerLeave={() => onTouchInput("left", false)}
-                  className={`flex items-center justify-center rounded-xl border border-white/25 bg-[#0D0F22] font-display font-bold text-white active:bg-zinc-800 ${touchBtnSizeClass}`}
-                >
-                  {"<<"}
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={() => onTouchInput("right", true)}
-                  onPointerUp={() => onTouchInput("right", false)}
-                  onPointerLeave={() => onTouchInput("right", false)}
-                  className={`flex items-center justify-center rounded-xl border border-white/25 bg-[#0D0F22] font-display font-bold text-white active:bg-zinc-800 ${touchBtnSizeClass}`}
-                >
-                  {">>"}
-                </button>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onPointerDown={() => onTouchInput("brake", true)}
-                  onPointerUp={() => onTouchInput("brake", false)}
-                  onPointerLeave={() => onTouchInput("brake", false)}
-                  className={`flex items-center justify-center rounded-xl border border-white/25 bg-[#0D0F22] px-3 font-display font-bold text-white active:bg-zinc-800 ${touchBtnSizeClass}`}
-                >
-                  BRAKE
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={() => onTouchInput("horn", true)}
-                  onPointerUp={() => onTouchInput("horn", false)}
-                  className={`flex items-center justify-center rounded-xl border border-[#00E5B4]/60 bg-[#0D0F22] px-3 font-display font-bold text-[#00E5B4] active:bg-zinc-800 ${touchBtnSizeClass}`}
-                >
-                  N2O
-                </button>
-                {settings.touchMode === "arrows" && (
+              {/* Bottom-Left: FIRE + REAR above << / >> */}
+              <div className="flex flex-col gap-2">
+                <div className="flex gap-2">
                   <button
                     type="button"
-                    onPointerDown={() => onTouchInput("accelerate", true)}
-                    onPointerUp={() => onTouchInput("accelerate", false)}
-                    onPointerLeave={() => onTouchInput("accelerate", false)}
-                    className={`arcade-pill-gradient flex items-center justify-center rounded-xl px-3 font-display font-bold text-white ${touchBtnSizeClass}`}
+                    onPointerDown={() => onTouchInput("fire", true)}
+                    onPointerUp={() => onTouchInput("fire", false)}
+                    className={`flex flex-col items-center justify-center rounded-xl border border-white/30 bg-[#0D0F22]/85 px-2.5 font-display font-bold text-white active:bg-zinc-800 ${touchBtnSizeClass}`}
                   >
-                    GAS
+                    <Crosshair className="h-4 w-4 text-red-400" />
+                    <span className="text-[9px]">FIRE</span>
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onPointerDown={() => onTouchInput("rearView", true)}
+                    onPointerUp={() => onTouchInput("rearView", false)}
+                    onPointerLeave={() => onTouchInput("rearView", false)}
+                    className={`flex flex-col items-center justify-center rounded-xl border border-white/30 bg-[#0D0F22]/85 px-2.5 font-display font-bold text-white active:bg-zinc-800 ${touchBtnSizeClass}`}
+                  >
+                    <Undo2 className="h-4 w-4" />
+                    <span className="text-[9px]">REAR</span>
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onPointerDown={() => onTouchInput("left", true)}
+                    onPointerUp={() => onTouchInput("left", false)}
+                    onPointerLeave={() => onTouchInput("left", false)}
+                    className={`flex items-center justify-center rounded-xl border border-white/30 bg-[#0D0F22]/85 px-4 font-display font-bold text-white active:bg-zinc-800 ${touchBtnSizeClass}`}
+                  >
+                    {"<<"}
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={() => onTouchInput("right", true)}
+                    onPointerUp={() => onTouchInput("right", false)}
+                    onPointerLeave={() => onTouchInput("right", false)}
+                    className={`flex items-center justify-center rounded-xl border border-white/30 bg-[#0D0F22]/85 px-4 font-display font-bold text-white active:bg-zinc-800 ${touchBtnSizeClass}`}
+                  >
+                    {">>"}
+                  </button>
+                </div>
               </div>
+
+              {/* Bottom-Right: N2O + BRAKE + DRIFT + tall GAS */}
+              <div className="flex items-end gap-2">
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onPointerDown={() => onTouchInput("horn", true)}
+                    onPointerUp={() => onTouchInput("horn", false)}
+                    onPointerLeave={() => onTouchInput("horn", false)}
+                    className={`flex items-center justify-center gap-1 rounded-xl border border-[#00E5B4]/60 bg-[#0D0F22]/85 px-3 font-display font-bold text-[#00E5B4] active:bg-zinc-800 ${touchBtnSizeClass}`}
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>N2O</span>
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={() => onTouchInput("brake", true)}
+                    onPointerUp={() => onTouchInput("brake", false)}
+                    onPointerLeave={() => onTouchInput("brake", false)}
+                    className={`flex items-center justify-center rounded-xl border border-white/30 bg-[#0D0F22]/85 px-3 font-display font-bold text-white active:bg-zinc-800 ${touchBtnSizeClass}`}
+                  >
+                    BRAKE
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onPointerDown={() => onTouchInput("drift", true)}
+                    onPointerUp={() => onTouchInput("drift", false)}
+                    onPointerLeave={() => onTouchInput("drift", false)}
+                    className="flex h-12 items-center justify-center rounded-xl border border-white/30 bg-[#0D0F22]/85 px-3.5 font-display text-xs font-bold text-white active:bg-zinc-800"
+                  >
+                    DRIFT
+                  </button>
+                  {settings.touchMode === "arrows" && (
+                    <button
+                      type="button"
+                      onPointerDown={() => onTouchInput("accelerate", true)}
+                      onPointerUp={() => onTouchInput("accelerate", false)}
+                      onPointerLeave={() => onTouchInput("accelerate", false)}
+                      className="arcade-cta-gradient flex h-20 items-center justify-center rounded-xl border border-white/40 px-4 font-display text-sm font-bold text-white shadow-lg"
+                    >
+                      GAS
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="hidden items-center gap-2 font-mono text-[11px] text-zinc-200 md:flex">
+              <Wind className="h-3.5 w-3.5 text-[#00E5B4]" />
+              <span>Wrecks: {hud.wrecksCount}</span>
+              <span>·</span>
+              <span>Fire ammo: {hud.fireAmmo}</span>
             </div>
           </>
         )}

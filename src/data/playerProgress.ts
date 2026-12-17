@@ -61,6 +61,7 @@ export interface PlayerProgress {
   selectedAutoId: AutoId;
   unlockedTracks: TrackId[];
   selectedTrackId: TrackId;
+  seenTrackIntros: TrackId[];
   difficulty: DifficultyId;
   upgrades: UpgradeLevels;
   trackStars: Record<TrackId, number>;
@@ -151,6 +152,7 @@ export function getDefaultProgress(): PlayerProgress {
     selectedAutoId: "ballygunge-classic",
     unlockedTracks: KOLKATA_TRACKS.map((t) => t.id),
     selectedTrackId: "north-gali",
+    seenTrackIntros: [],
     difficulty: "easy",
     upgrades: {
       engine: 0,
@@ -195,6 +197,9 @@ export function loadProgress(): PlayerProgress {
       ...parsed,
       unlockedAutos: KOLKATA_AUTOS.map((a) => a.id),
       unlockedTracks: KOLKATA_TRACKS.map((t) => t.id),
+      seenTrackIntros: Array.isArray(parsed.seenTrackIntros)
+        ? parsed.seenTrackIntros
+        : [],
       upgrades: { ...base.upgrades, ...(parsed.upgrades ?? {}) },
       trackStars: { ...base.trackStars, ...(parsed.trackStars ?? {}) },
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import * as THREE from "three";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { audioEngine } from "@/audio/KolkataAudioEngine";
@@ -14,6 +14,12 @@ import {
   getSpawnInterval,
   ObstacleEntity,
 } from "@/game/obstacleSimulation";
+import {
+  createInitialRivals,
+  FireProjectile,
+  ParticleItem,
+  RivalRacer,
+} from "@/game/rivals";
 import { getCrosswindAt, getZoneStateAtDistance } from "@/game/zones";
 import {
   DifficultyId,
@@ -28,10 +34,12 @@ import {
 import { KolkataEnvironment } from "./KolkataEnvironment";
 import { ObstaclePool } from "./ObstacleModels";
 import { PlayerAuto, PlayerAutoVisualRef } from "./PlayerAuto";
+import { CombatAndEffectsPool, RivalRacersPool } from "./RivalRacers";
 
 interface InnerWorldProps {
   phase: GamePhase;
   isPaused: boolean;
+  startCountdown: boolean;
   autoSpec: AutoSpec;
   autoSwapNonce: number;
   trackSpec: TrackSpec;
@@ -68,16 +76,61 @@ function getGuideCallout(
     if (event === "park") return `${persona}: Park Street neon stretch ahead!`;
     return `${persona}: N2O boost engaged!`;
   }
-  // Auto · Banglish
   if (event === "start") return `${persona}: Cholo guru, No Refusal!`;
   if (event === "bridge") return `${persona}: Howrah Bridge eshe geche, hawa samlao!`;
   if (event === "park") return `${persona}: Park Street neon rush!`;
   return `${persona}: Full N2O boost dada!`;
 }
 
+function spawnParticleInPool(
+  pool: ParticleItem[],
+  kind: "smoke" | "spark",
+  x: number,
+  y: number,
+  z: number,
+  vx: number,
+  vy: number,
+  vz: number,
+  scale = 1
+) {
+  for (let i = 0; i < pool.length; i++) {
+    if (!pool[i].active) {
+      pool[i].active = true;
+      pool[i].kind = kind;
+      pool[i].x = x;
+      pool[i].y = y;
+      pool[i].z = z;
+      pool[i].vx = vx;
+      pool[i].vy = vy;
+      pool[i].vz = vz;
+      pool[i].maxLife = kind === "smoke" ? 0.55 : 0.35;
+      pool[i].life = pool[i].maxLife;
+      pool[i].scale = scale;
+      return;
+    }
+  }
+}
+
+function pushHudAlert(
+  s: { alerts: HudAlert[]; nextAlertId: number },
+  title: string,
+  detail: string,
+  tone: HudAlert["tone"]
+) {
+  const alert: HudAlert = {
+    id: s.nextAlertId++,
+    title,
+    detail,
+    tone,
+    timestamp: performance.now(),
+  };
+  s.alerts = [alert, ...s.alerts].slice(0, 3);
+}
+
 const InnerWorld: React.FC<InnerWorldProps> = ({
   phase,
   isPaused,
+  startCountdown,
   autoSpec,
   autoSwapNonce,
   trackSpec,
@@ -94,7 +147,10 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
   const initialZ = -initialWorldDist;
   const initialZoneSample = getZoneStateAtDistance(initialWorldDist);
 
-  const maxArmour = autoSpec.stats.armour >= 85 ? 2 : 1;
+  const maxArmour = autoSpec.stats.armour >= 85 ? 3 : 2;
+  const targetTimeSec = Math.round(
+    (trackSpec.lapLengthMeters * trackSpec.defaultLaps) / 22.5
+  );
 
   const playerVisualRef = useRef<PlayerAutoVisualRef>({
     x: 0,
@@ -111,25 +167,56 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
   });
 
   const playerZRef = useRef(initialZ);
+  const rivalsGroupRef = useRef<THREE.Group | null>(null);
+  const boltsGroupRef = useRef<THREE.Group | null>(null);
+  const particlesGroupRef = useRef<THREE.Group | null>(null);
   const obstaclesRef = useRef<ObstacleEntity[]>([]);
   const [renderedObstacles, setRenderedObstacles] = useState<ObstacleEntity[]>([]);
 
+  const projVecRef = useRef(new THREE.Vector3());
+
   const simRef = useRef({
+    rivals: createInitialRivals(initialZ, difficulty) as RivalRacer[],
+    bolts: Array.from({ length: 12 }, (_, i) => ({
+      id: i,
+      active: false,
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vz: 0,
+      ttl: 0,
+    })) as FireProjectile[],
+    particles: Array.from({ length: 48 }, () => ({
+      active: false,
+      kind: "smoke" as const,
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      life: 0,
+      maxLife: 0.4,
+      scale: 1,
+    })) as ParticleItem[],
     x: 0,
     y: initialZoneSample.elevation,
     z: initialZ,
     tripMeters: 0,
     vx: 0,
-    speed: GAME_CONSTANTS.BASE_SPEED,
+    speed: 0,
     fareInr: GAME_CONSTANTS.BASE_FARE_INR,
-    nitroCharge: 60,
+    nitroCharge: 75,
     nitroCollectedThisRun: 0,
+    fireAmmo: 6,
+    wrecksCount: 0,
     armourLeft: maxArmour,
     invulnTimer: 0,
     hornStyleCount: 0,
     nearMissCount: 0,
     challanCount: 0,
-    nextSpawnZ: initialZ - 42,
+    nextSpawnZ: initialZ - 48,
     nextEntityId: 1,
     lastKind: null as ObstacleKind | null,
     lastZone: initialZoneSample.zone as ZoneId,
@@ -141,7 +228,10 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     nextAlertId: 1,
     hudSyncAccum: 0,
     lastHornHandled: false,
-    lapStartTime: 0,
+    lastFireHandled: false,
+    smokeCooldown: 0,
+    countdownTimer: startCountdown ? 3.2 : -1,
+    lastBeepStep: 4,
     elapsedRaceSec: 0,
     fpsFrames: 0,
     fpsAccum: 0,
@@ -150,34 +240,90 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     startCalloutSent: false,
   });
 
-  const pushAlert = useCallback(
-    (title: string, detail: string, tone: HudAlert["tone"]) => {
-      const s = simRef.current;
-      const alert: HudAlert = {
-        id: s.nextAlertId++,
-        title,
-        detail,
-        tone,
-        timestamp: performance.now(),
-      };
-      s.alerts = [alert, ...s.alerts].slice(0, 3);
-    },
-    []
-  );
-
   useFrame((state, rawDelta) => {
     const delta = Math.min(0.05, rawDelta);
     const s = simRef.current;
     const input = inputRef.current;
     const cam = state.camera;
 
-    // FPS meter
+    const syncThreePools = () => {
+      if (rivalsGroupRef.current) {
+        rivalsGroupRef.current.children.forEach((obj, idx) => {
+          const rival = s.rivals[idx];
+          if (!rival) return;
+          const { slopePitch } = getZoneStateAtDistance(Math.max(0, -rival.z));
+          obj.position.set(rival.x, rival.y, rival.z);
+          obj.rotation.set(slopePitch, rival.spinAngle, 0);
+          const bodyObj = obj.children[1];
+          if (bodyObj) {
+            bodyObj.rotation.z = THREE.MathUtils.clamp(-rival.vx * 0.04, -0.22, 0.22);
+          }
+          const windObj = obj.children[2];
+          if (windObj) {
+            windObj.visible = rival.slipstreamActive && rival.wreckedTimer <= 0;
+            windObj.children.forEach((wChild, wi) => {
+              wChild.position.z = 1.6 + ((state.clock.elapsedTime * 14 + wi * 1.4) % 4.5);
+            });
+          }
+        });
+      }
+
+      if (boltsGroupRef.current) {
+        boltsGroupRef.current.children.forEach((obj, idx) => {
+          const b = s.bolts[idx];
+          if (!b || !b.active) {
+            obj.visible = false;
+          } else {
+            obj.visible = true;
+            obj.position.set(b.x, b.y, b.z);
+          }
+        });
+      }
+
+      if (particlesGroupRef.current) {
+        particlesGroupRef.current.children.forEach((obj, idx) => {
+          const p = s.particles[idx];
+          const mesh = obj as THREE.Mesh;
+          if (!p || !p.active) {
+            mesh.visible = false;
+          } else {
+            mesh.visible = true;
+            mesh.position.set(p.x, p.y, p.z);
+            const ratio = Math.max(0, p.life / p.maxLife);
+            const sc =
+              p.kind === "smoke"
+                ? p.scale * (1 + (1 - ratio) * 1.4)
+                : p.scale * ratio;
+            mesh.scale.setScalar(Math.max(0.05, sc));
+            const mat = mesh.material as THREE.MeshBasicMaterial;
+            mat.color.set(p.kind === "smoke" ? "#F8FAFC" : "#FBBF24");
+            mat.opacity = p.kind === "smoke" ? ratio * 0.45 : ratio * 0.92;
+          }
+        });
+      }
+    };
+
     s.fpsFrames += 1;
     s.fpsAccum += rawDelta;
     if (s.fpsAccum >= 0.45) {
       s.currentFps = Math.round(s.fpsFrames / s.fpsAccum);
       s.fpsFrames = 0;
       s.fpsAccum = 0;
+    }
+
+    // Update particles always for smooth decay
+    for (let i = 0; i < s.particles.length; i++) {
+      const p = s.particles[i];
+      if (!p.active) continue;
+      p.life -= delta;
+      if (p.life <= 0) {
+        p.active = false;
+        continue;
+      }
+      p.x += p.vx * delta;
+      p.y += p.vy * delta;
+      p.z += p.vz * delta;
+      if (p.kind === "spark") p.vy -= 12 * delta;
     }
 
     // Menu Live 3D Showcase on Checkered Starting Grid
@@ -214,7 +360,6 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         hornPulse: 0,
       };
 
-      // Gently orbit front-three-quarter camera around selected auto on the grid
       const t = state.clock.elapsedTime;
       const orbitX = Math.sin(t * 0.42) * 1.45 - 0.85;
       const orbitY = s.y + 1.95 + Math.sin(t * 0.65) * 0.12;
@@ -226,11 +371,13 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         cam.updateProjectionMatrix();
       }
       audioEngine.updateEngine(0.15, false, false, false, zSample.zone, zSample.bridgeFactor);
+      syncThreePools();
       return;
     }
 
     if (phase === "playing" && isPaused) {
       audioEngine.updateEngine(0.1, false, false, false, s.lastZone, 0);
+      syncThreePools();
       return;
     }
 
@@ -241,14 +388,109 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       cam.position.set(s.camX + sx, s.camY + 0.3 + sy, s.z + 6.4);
       cam.lookAt(s.x, s.y + 1.1, s.z - 5);
       audioEngine.updateEngine(0, false, false, false, s.lastZone, 0);
+      syncThreePools();
       return;
     }
 
-    // Active Race Simulation
+    // Sweeping Camera Orbit Countdown (3 -> 2 -> 1 -> CHOLO!)
+    if (s.countdownTimer > 0) {
+      s.countdownTimer = Math.max(0, s.countdownTimer - delta);
+      const countdownStep =
+        s.countdownTimer > 2.2
+          ? 3
+          : s.countdownTimer > 1.2
+            ? 2
+            : s.countdownTimer > 0.35
+              ? 1
+              : 0;
+
+      if (countdownStep < s.lastBeepStep) {
+        s.lastBeepStep = countdownStep;
+        audioEngine.playCountdownBeep(countdownStep === 0);
+      }
+
+      // Sweep camera smoothly from front-left 3/4 grid view into behind-auto chase view
+      const sweepProgress = 1 - s.countdownTimer / 3.2;
+      const angle = (1 - sweepProgress) * Math.PI * 0.85;
+      const radius = 5.6 + (1 - sweepProgress) * 2.8;
+      cam.position.set(
+        s.x + Math.sin(angle) * radius,
+        s.y + 2.5 + (1 - sweepProgress) * 1.4,
+        s.z + Math.cos(angle) * radius
+      );
+      cam.lookAt(s.x, s.y + 1.1, s.z - 4.5);
+      syncThreePools();
+
+      s.hudSyncAccum += delta;
+      if (s.hudSyncAccum >= 0.05) {
+        s.hudSyncAccum = 0;
+        onHudUpdate({
+          phase: "playing",
+          countdownStep,
+          fareInr: Math.round(s.fareInr),
+          coinsEarned: 0,
+          distanceKm: 0,
+          lap: 1,
+          totalLaps: trackSpec.defaultLaps,
+          lapTimeSec: 0,
+          targetTimeSec,
+          racePosition: 8,
+          totalRacers: 8,
+          speedKmh: 0,
+          gear: 1,
+          rpmRatio: 0.25,
+          speedLimitKmh: GAME_CONSTANTS.POLICE_SPEED_LIMIT_KMH,
+          nitroCharge: Math.round(s.nitroCharge),
+          nitroCollectedThisRun: 0,
+          fireAmmo: s.fireAmmo,
+          wrecksCount: 0,
+          isSlipstream: false,
+          armourLeft: s.armourLeft,
+          maxArmour,
+          fps: s.currentFps,
+          zone: s.lastZone,
+          routeStage: initialZoneSample.routeStage,
+          zoneTransition: initialZoneSample.bridgeFactor,
+          zoneProgress: initialZoneSample.zoneProgress,
+          routeProgress: initialZoneSample.routeProgress,
+          isBoosting: false,
+          isBraking: false,
+          isDrifting: false,
+          crosswindForce: 0,
+          hornStyleCount: 0,
+          nearMissCount: 0,
+          challanCount: 0,
+          nearPolice: false,
+          policeFlash: 0,
+          raceFinished: false,
+          starsEarned: 0,
+          starGoals: {
+            finishTop3: false,
+            wreckOne: false,
+            underTargetTime: true,
+          },
+          crashReason: null,
+          bestFareInr,
+          bestDistanceKm,
+          policeMarkers: [],
+          rivalDots: s.rivals.map((r) => ({
+            id: r.id,
+            routeProgress: getZoneStateAtDistance(Math.max(0, -r.z)).routeProgress,
+            color: r.dotColor,
+            wrecked: false,
+          })),
+          targetReticle: { visible: false, xPct: 50, yPct: 50, targetName: "" },
+          alerts: [],
+        });
+      }
+      return;
+    }
+
+    // Active Racing Simulation
     s.elapsedRaceSec += delta;
     if (!s.startCalloutSent) {
       s.startCalloutSent = true;
-      pushAlert(trackSpec.name, getGuideCallout("start", settings), "zone");
+      pushHudAlert(s,"CHOLO! (চলো!)", getGuideCallout("start", settings), "zone");
     }
 
     if (s.invulnTimer > 0) s.invulnTimer = Math.max(0, s.invulnTimer - delta);
@@ -270,15 +512,175 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     if (zone !== s.lastZone) {
       s.lastZone = zone;
       if (zone === "howrah-bridge") {
-        pushAlert("Howrah Bridge", getGuideCallout("bridge", settings), "zone");
+        pushHudAlert(s,"Howrah Bridge", getGuideCallout("bridge", settings), "zone");
       } else if (zone === "park-street") {
-        pushAlert("Park Street & Esplanade", getGuideCallout("park", settings), "zone");
+        pushHudAlert(s,"Park Street & Esplanade", getGuideCallout("park", settings), "zone");
       } else {
-        pushAlert("North Kolkata Gali", "Tight lanes and shop fronts ahead", "zone");
+        pushHudAlert(s,"North Kolkata Gali", "Tight lanes and shop fronts ahead", "zone");
       }
     }
 
-    // Auto Stats + Garage Upgrade Multipliers
+    // Simulate 7 CPU Rival Auto-Rickshaws + Check Slipstream Drafting
+    let isSlipstream = false;
+    let lockedRival: RivalRacer | null = null;
+    let lockedDist = 999;
+
+    const rivalDots = s.rivals.map((rival) => {
+      const rDist = Math.max(0, -rival.z);
+      const rSample = getZoneStateAtDistance(rDist);
+      rival.y = rSample.elevation;
+      const rHalf = Math.max(1.5, rSample.roadWidth * 0.5 - 1.1);
+
+      if (rival.wreckedTimer > 0) {
+        rival.wreckedTimer -= delta;
+        rival.speed = Math.max(0, rival.speed - 18 * delta);
+        rival.spinAngle += 10 * delta;
+        rival.z -= rival.speed * delta;
+        rival.slipstreamActive = false;
+        if (rival.wreckedTimer <= 0) {
+          rival.hp = 100;
+          rival.spinAngle = 0;
+        }
+      } else {
+        rival.laneTimer -= delta;
+        if (rival.laneTimer <= 0) {
+          rival.laneTimer = 1.6 + Math.random() * 2.2;
+          rival.targetX = (Math.random() * 2 - 1) * rHalf;
+        }
+        const dx = rival.targetX - rival.x;
+        rival.vx = THREE.MathUtils.clamp(dx * 2.2, -5.2, 5.2);
+        rival.x = THREE.MathUtils.clamp(rival.x + rival.vx * delta, -rHalf, rHalf);
+
+        // Rubber-band slightly so races stay exciting & competitive
+        const gapToPlayer = s.z - rival.z; // positive if rival is ahead
+        const rubberBand =
+          gapToPlayer > 75 ? -3.2 : gapToPlayer < -45 ? 4.2 : 0;
+        const targetRivalSpeed = Math.max(
+          14,
+          rival.basePace + rubberBand + rSample.bridgeFactor * 3.5
+        );
+        rival.speed = THREE.MathUtils.lerp(
+          rival.speed,
+          targetRivalSpeed,
+          Math.min(1, delta * 3.5)
+        );
+        rival.z -= rival.speed * delta;
+
+        // Check Slipstream (player within 18m directly behind this rival)
+        const aheadM = s.z - rival.z;
+        const inDraft =
+          aheadM > 1.8 && aheadM < 18.0 && Math.abs(rival.x - s.x) < 1.35;
+        rival.slipstreamActive = inDraft;
+        if (inDraft) isSlipstream = true;
+
+        // Auto-Lock Targeting check (ahead 2m..38m, |dx| < 3.4m)
+        if (aheadM > 2 && aheadM < 38 && Math.abs(rival.x - s.x) < 3.4) {
+          if (aheadM < lockedDist) {
+            lockedDist = aheadM;
+            lockedRival = rival;
+          }
+        }
+      }
+
+      return {
+        id: rival.id,
+        routeProgress: rSample.routeProgress,
+        color: rival.dotColor,
+        wrecked: rival.wreckedTimer > 0,
+      };
+    });
+
+    // Project 3D target reticle into screen space
+    let targetReticle = { visible: false, xPct: 50, yPct: 50, targetName: "" };
+    if (lockedRival) {
+      const lr: RivalRacer = lockedRival;
+      projVecRef.current.set(lr.x, lr.y + 0.85, lr.z).project(cam);
+      if (projVecRef.current.z < 1) {
+        const xPct = (projVecRef.current.x * 0.5 + 0.5) * 100;
+        const yPct = (-projVecRef.current.y * 0.5 + 0.5) * 100;
+        if (xPct > 4 && xPct < 96 && yPct > 4 && yPct < 92) {
+          targetReticle = {
+            visible: true,
+            xPct,
+            yPct,
+            targetName: lr.name,
+          };
+        }
+      }
+    }
+
+    // Fire (F) Projectile Launch
+    const fireEdge = input.firePressed && !s.lastFireHandled;
+    s.lastFireHandled = input.firePressed;
+    if (fireEdge && s.fireAmmo > 0) {
+      const slot = s.bolts.find((b) => !b.active);
+      if (slot) {
+        s.fireAmmo -= 1;
+        slot.active = true;
+        slot.x = s.x;
+        slot.y = s.y + 0.72;
+        slot.z = s.z - 1.4;
+        slot.ttl = 1.1;
+        if (lockedRival) {
+          const lr: RivalRacer = lockedRival;
+          const dzLead = lr.z - slot.z;
+          const flightTime = Math.max(0.1, Math.abs(dzLead) / 55);
+          slot.vx = (lr.x - slot.x) / flightTime;
+          slot.vz = -(s.speed + 55);
+        } else {
+          slot.vx = 0;
+          slot.vz = -(s.speed + 55);
+        }
+        audioEngine.playFireShot();
+      }
+    }
+
+    // Update active Fire bolts & check hit on rivals
+    for (let bi = 0; bi < s.bolts.length; bi++) {
+      const bolt = s.bolts[bi];
+      if (!bolt.active) continue;
+      bolt.ttl -= delta;
+      if (bolt.ttl <= 0) {
+        bolt.active = false;
+        continue;
+      }
+      bolt.x += bolt.vx * delta;
+      bolt.z += bolt.vz * delta;
+
+      for (const rival of s.rivals) {
+        if (rival.wreckedTimer > 0) continue;
+        if (Math.abs(bolt.x - rival.x) < 1.1 && Math.abs(bolt.z - rival.z) < 1.65) {
+          bolt.active = false;
+          rival.hp -= 55;
+          s.cameraShake = Math.max(s.cameraShake, 0.35);
+          for (let k = 0; k < 8; k++) {
+            spawnParticleInPool(
+              s.particles,
+              "spark",
+              rival.x,
+              rival.y + 0.7,
+              rival.z,
+              (Math.random() - 0.5) * 9,
+              3 + Math.random() * 5,
+              (Math.random() - 0.5) * 6,
+              1.1
+            );
+          }
+          if (rival.hp <= 0) {
+            rival.wreckedTimer = 3.5;
+            s.wrecksCount += 1;
+            s.fareInr += 120;
+            audioEngine.playRivalWreck();
+            pushHudAlert(s,"WRECKED!", `${rival.name} spun out (+₹120)`, "bonus");
+          } else {
+            audioEngine.playBumpSparks();
+          }
+          break;
+        }
+      }
+    }
+
+    // Player Speed, Gear & Slipstream (+12% top speed)
     const speedBonus =
       ((autoSpec.stats.topSpeed - 55) / 45) * 6.5 + upgrades.engine * 0.9;
     const accelBonus =
@@ -287,7 +689,6 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       ((autoSpec.stats.handling - 55) / 45) * 9.0 + upgrades.tyres * 1.4;
     const nitroDrainRate = Math.max(12, 26 - upgrades.exhaust * 2.4);
 
-    // Touch auto-gas support
     const wantsGas =
       input.accelerate || (settings.touchMode === "auto-gas" && !input.brake);
     const usingNitro = input.hornPressed && s.nitroCharge > 4;
@@ -295,30 +696,31 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     if (usingNitro) {
       s.nitroCharge = Math.max(0, s.nitroCharge - nitroDrainRate * delta);
     } else {
-      s.nitroCharge = Math.min(100, s.nitroCharge + (4.5 + upgrades.exhaust * 0.9) * delta);
+      s.nitroCharge = Math.min(100, s.nitroCharge + (4.8 + upgrades.exhaust * 0.9) * delta);
     }
 
     const bridgeBonus = bridgeFactor * GAME_CONSTANTS.BRIDGE_SPEED_BONUS;
-    const distanceScaling = Math.min(4.5, s.tripMeters / 520);
-    const baseTop = GAME_CONSTANTS.BASE_SPEED + speedBonus * 0.55;
+    const slipstreamMul = isSlipstream ? 1.12 : 1.0;
+    const baseTop = (GAME_CONSTANTS.BASE_SPEED + speedBonus * 0.55) * slipstreamMul;
     const boostTop =
-      GAME_CONSTANTS.BOOST_SPEED + speedBonus + (usingNitro ? 5.5 : 0);
+      (GAME_CONSTANTS.BOOST_SPEED + speedBonus + (usingNitro ? 6.0 : 0)) *
+      slipstreamMul;
 
     const targetSpeed = input.brake
       ? GAME_CONSTANTS.BRAKE_SPEED
       : wantsGas || usingNitro
-        ? boostTop + bridgeBonus + distanceScaling
-        : baseTop + bridgeBonus + distanceScaling * 0.5;
+        ? boostTop + bridgeBonus
+        : baseTop + bridgeBonus;
 
     const accelRate = input.brake ? 22 : (wantsGas ? 12 : 8) + accelBonus * 0.45;
     s.speed = THREE.MathUtils.lerp(s.speed, targetSpeed, Math.min(1, delta * accelRate));
 
-    // Steering + Drift + Crosswind
+    // Steering + Drift + Tire Smoke Puffs + Side-Wall Forgiving Bump
     let steerInput = 0;
     if (input.left) steerInput -= 1;
     if (input.right) steerInput += 1;
 
-    const driftMul = input.drift ? 1.28 : 1.0;
+    const driftMul = input.drift ? 1.3 : 1.0;
     const crosswind = getCrosswindAt(worldDist, elapsedSec, bridgeFactor);
     s.vx +=
       (steerInput * (GAME_CONSTANTS.LATERAL_ACCEL + handlingBonus) * driftMul +
@@ -333,12 +735,46 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
 
     s.x += s.vx * delta;
     const roadBound = getRoadHalfBound(worldDist);
-    if (s.x < -roadBound) {
-      s.x = -roadBound;
-      s.vx = Math.max(0, s.vx * -0.2);
-    } else if (s.x > roadBound) {
-      s.x = roadBound;
-      s.vx = Math.min(0, s.vx * -0.2);
+    if (s.x < -roadBound || s.x > roadBound) {
+      const hitWallSpeed = Math.abs(s.vx);
+      s.x = THREE.MathUtils.clamp(s.x, -roadBound, roadBound);
+      s.vx = -s.vx * 0.35;
+      if (hitWallSpeed > 3.5) {
+        s.cameraShake = Math.max(s.cameraShake, 0.25);
+        audioEngine.playBumpSparks();
+        for (let k = 0; k < 4; k++) {
+          spawnParticleInPool(
+            s.particles,
+            "spark",
+            s.x + (s.x > 0 ? 0.5 : -0.5),
+            s.y + 0.35,
+            s.z,
+            (Math.random() - 0.5) * 6,
+            2 + Math.random() * 4,
+            s.speed * 0.3,
+            0.85
+          );
+        }
+      }
+    }
+
+    // Emit white tire-smoke puffs when turning hard or drifting
+    s.smokeCooldown -= delta;
+    if ((input.drift || Math.abs(s.vx) > 4.4) && s.speed > 14 && s.smokeCooldown <= 0) {
+      s.smokeCooldown = 0.045;
+      [-0.56, 0.56].forEach((wx) => {
+        spawnParticleInPool(
+          s.particles,
+          "smoke",
+          s.x + wx,
+          s.y + 0.14,
+          s.z + 0.95,
+          -s.vx * 0.12 + (Math.random() - 0.5) * 0.8,
+          0.6 + Math.random() * 0.7,
+          2.5,
+          0.95
+        );
+      });
     }
 
     const dz = s.speed * delta;
@@ -348,6 +784,44 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     playerZRef.current = s.z;
 
     s.fareInr += dz * GAME_CONSTANTS.FARE_PER_METER * (wantsGas ? 1.25 : 1);
+
+    // Rival Auto Forgiving Bump & Wreck Physics
+    for (const rival of s.rivals) {
+      if (rival.wreckedTimer > 0) continue;
+      const dx = s.x - rival.x;
+      const dzR = s.z - rival.z;
+      if (Math.abs(dx) < 1.25 && Math.abs(dzR) < 2.2) {
+        const pushDir = dx >= 0 ? 1 : -1;
+        s.x += pushDir * 0.32;
+        rival.x -= pushDir * 0.32;
+        s.vx = pushDir * 7.2;
+        rival.vx = -pushDir * 7.2;
+        s.speed = Math.max(GAME_CONSTANTS.BRAKE_SPEED, s.speed * 0.88);
+        s.cameraShake = Math.max(s.cameraShake, 0.42);
+        rival.hp -= 38;
+        audioEngine.playBumpSparks();
+        for (let k = 0; k < 6; k++) {
+          spawnParticleInPool(
+            s.particles,
+            "spark",
+            (s.x + rival.x) * 0.5,
+            s.y + 0.55,
+            (s.z + rival.z) * 0.5,
+            (Math.random() - 0.5) * 8,
+            2.5 + Math.random() * 4,
+            (Math.random() - 0.5) * 5,
+            1.0
+          );
+        }
+        if (rival.hp <= 0) {
+          rival.wreckedTimer = 3.5;
+          s.wrecksCount += 1;
+          s.fareInr += 120;
+          audioEngine.playRivalWreck();
+          pushHudAlert(s,"RIVAL WRECKED!", `${rival.name} spun out (+₹120)`, "bonus");
+        }
+      }
+    }
 
     // Spacebar Horn + Nitro Burst
     const hornEdge = input.hornPressed && !s.lastHornHandled;
@@ -382,9 +856,9 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         s.fareInr += bonus;
         s.hornStyleCount += scatteredCount;
         audioEngine.playBonusChime();
-        pushAlert("Horn Okay Please", `+\u20B9${bonus} style bonus`, "bonus");
+        pushHudAlert(s,"Horn Okay Please", `+\u20B9${bonus} style bonus`, "bonus");
       } else if (frozeCount > 0) {
-        pushAlert("Honked Too Late", "Animal froze in the lane!", "warning");
+        pushHudAlert(s,"Honked Too Late", "Animal froze in the lane!", "warning");
       }
     } else {
       playerVisualRef.current.hornPulse = Math.max(
@@ -415,7 +889,7 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       poolChanged = true;
     }
 
-    // Simulate obstacles & collisions
+    // Simulate obstacles & forgiving collisions
     let nearPolice = false;
     let crashReason: string | null = null;
     const policeMarkers: MiniMapPoliceMarker[] = [];
@@ -487,13 +961,21 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       const dzRel = obs.z - s.z;
 
       if (obs.kind === "nitro-canister") {
-        if (!obs.collected && Math.abs(s.x - obs.x) < 1.05 && Math.abs(dzRel) < 1.4) {
+        if (!obs.collected && Math.abs(s.x - obs.x) < 1.15 && Math.abs(dzRel) < 1.55) {
           obs.collected = true;
-          s.nitroCharge = Math.min(100, s.nitroCharge + 38);
+          s.nitroCharge = Math.min(100, s.nitroCharge + 40);
           s.nitroCollectedThisRun += 1;
           s.fareInr += GAME_CONSTANTS.NITRO_COIN_BONUS;
           audioEngine.playNitroBoost();
-          pushAlert("N2O Canister", getGuideCallout("nitro", settings), "bonus");
+          pushHudAlert(s,"N2O Canister", getGuideCallout("nitro", settings), "bonus");
+        }
+      } else if (obs.kind === "boost-ammo") {
+        if (!obs.collected && Math.abs(s.x - obs.x) < 1.15 && Math.abs(dzRel) < 1.55) {
+          obs.collected = true;
+          s.fireAmmo = Math.min(12, s.fireAmmo + 3);
+          s.nitroCharge = Math.min(100, s.nitroCharge + 22);
+          audioEngine.playBonusChime();
+          pushHudAlert(s,"Ammo + Boost", "+3 Fire charges & N2O surge", "bonus");
         }
       } else if (obs.kind === "ambassador-taxi" || obs.kind === "kolkata-minibus") {
         const latDist = Math.abs(s.x - obs.x);
@@ -506,18 +988,39 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         }
 
         if (s.invulnTimer <= 0 && latDist < safeHalfW && Math.abs(dzRel) < safeHalfL) {
-          if (s.armourLeft > 1) {
-            s.armourLeft -= 1;
-            s.invulnTimer = 1.6;
-            s.speed = GAME_CONSTANTS.BRAKE_SPEED;
-            s.cameraShake = 0.8;
-            audioEngine.playCrash();
-            pushAlert("Bullbar Armour Saved You!", "1 armour remaining", "warning");
+          // Side-bump bounce vs heavy hit
+          const sideBump = latDist > safeHalfW * 0.55;
+          if (sideBump || s.armourLeft > 1) {
+            if (!sideBump) s.armourLeft -= 1;
+            s.invulnTimer = 1.1;
+            const bounceDir = s.x >= obs.x ? 1 : -1;
+            s.vx = bounceDir * 9.5;
+            s.speed = Math.max(GAME_CONSTANTS.BRAKE_SPEED, s.speed * 0.65);
+            s.cameraShake = 0.65;
+            audioEngine.playBumpSparks();
+            for (let k = 0; k < 6; k++) {
+              spawnParticleInPool(
+                s.particles,
+                "spark",
+                s.x,
+                s.y + 0.5,
+                s.z,
+                (Math.random() - 0.5) * 8,
+                3 + Math.random() * 4,
+                0,
+                1.0
+              );
+            }
+            pushHudAlert(s,
+              sideBump ? "Side Scrape!" : "Armour Absorbed Hit!",
+              `${s.armourLeft} armour left`,
+              "warning"
+            );
           } else {
             crashReason =
               obs.kind === "kolkata-minibus"
-                ? "Collided with a Blue-and-White Kolkata Mini-Bus"
-                : "Collided with a Yellow Hindustan Ambassador Taxi";
+                ? "Head-on collision with a Kolkata Mini-Bus"
+                : "Head-on collision with a Yellow Ambassador Taxi";
             break;
           }
         }
@@ -534,7 +1037,7 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
           s.fareInr += GAME_CONSTANTS.NEAR_MISS_BONUS_INR;
           s.cameraShake = Math.max(s.cameraShake, 0.28);
           audioEngine.playBonusChime();
-          pushAlert(
+          pushHudAlert(s,
             "Gap Squeeze",
             `+\u20B9${GAME_CONSTANTS.NEAR_MISS_BONUS_INR} close pass`,
             "bonus"
@@ -555,39 +1058,35 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         if (s.invulnTimer <= 0 && !obs.resolved && Math.abs(dzRel) < 1.15) {
           const offsetFromGap = Math.abs(s.x - obs.gapX);
           if (offsetFromGap > obs.gapHalfWidth - 0.1) {
-            if (s.armourLeft > 1) {
-              s.armourLeft -= 1;
-              s.invulnTimer = 1.6;
-              obs.resolved = true;
-              s.cameraShake = 0.75;
-              audioEngine.playCrash();
-              pushAlert("Barricade Smashed!", "Armour absorbed the hit", "warning");
-            } else {
-              crashReason = "Crashed into Kolkata Traffic Police barricade";
-              break;
-            }
+            obs.resolved = true;
+            s.invulnTimer = 1.0;
+            s.speed = Math.max(GAME_CONSTANTS.BRAKE_SPEED, s.speed * 0.52);
+            s.cameraShake = 0.72;
+            s.fareInr = Math.max(0, s.fareInr - 250);
+            audioEngine.playBumpSparks();
+            pushHudAlert(s,"Barricade Smashed!", "-₹250 fine · Keep moving!", "warning");
           }
         }
         if (!obs.resolved && dzRel > 0.65) {
           obs.resolved = true;
           const offsetFromGap = Math.abs(s.x - obs.gapX);
           const slowedDown = s.speed <= GAME_CONSTANTS.POLICE_SAFE_SPEED || input.brake;
-          const cleanWeave = offsetFromGap <= 0.5 / diffCfg.gapStrictness;
+          const cleanWeave = offsetFromGap <= 0.52 / diffCfg.gapStrictness;
 
           if (slowedDown) {
             s.fareInr += 50;
             audioEngine.playBonusChime();
-            pushAlert("Checkpost Cleared", "+\u20B950 safe speed bonus", "bonus");
+            pushHudAlert(s,"Checkpost Cleared", "+\u20B950 safe speed bonus", "bonus");
           } else if (cleanWeave) {
             s.fareInr += 45;
             audioEngine.playBonusChime();
-            pushAlert("Gap Threaded", "+\u20B945 clean weave", "bonus");
+            pushHudAlert(s,"Gap Threaded", "+\u20B945 clean weave", "bonus");
           } else {
             s.fareInr = Math.max(0, s.fareInr - GAME_CONSTANTS.CHALLAN_PENALTY_INR);
             s.challanCount += 1;
             s.policeFlash = 1.0;
             audioEngine.playPolicePenalty();
-            pushAlert(
+            pushHudAlert(s,
               `\u20B9${GAME_CONSTANTS.CHALLAN_PENALTY_INR} Challan`,
               "Overspeeding past Traffic Police checkpost",
               "penalty"
@@ -601,10 +1100,10 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
           obs.ragdollVx = (obs.x >= s.x ? 1 : -1) * 8.5;
           obs.ragdollSpin = 16;
           s.cameraShake = 0.72;
-          s.speed = Math.max(GAME_CONSTANTS.BRAKE_SPEED, s.speed * 0.48);
+          s.speed = Math.max(GAME_CONSTANTS.BRAKE_SPEED, s.speed * 0.55);
           s.fareInr = Math.max(0, s.fareInr - 100);
           audioEngine.playDaduCollision();
-          pushAlert("BONK! Angry Dadu", "-\u20B9100 compensation", "warning");
+          pushHudAlert(s,"BONK! Angry Dadu", "-\u20B9100 compensation", "warning");
         }
       } else if (obs.kind === "pedestrian") {
         if (!obs.ragdollActive && Math.abs(s.x - obs.x) < 0.75 && Math.abs(dzRel) < 1.15) {
@@ -613,28 +1112,33 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
           obs.ragdollVx = (obs.x >= s.x ? 1 : -1) * 6;
           obs.ragdollSpin = 10;
           s.cameraShake = 0.45;
-          s.speed = Math.max(GAME_CONSTANTS.BRAKE_SPEED, s.speed * 0.55);
+          s.speed = Math.max(GAME_CONSTANTS.BRAKE_SPEED, s.speed * 0.6);
           s.fareInr = Math.max(0, s.fareInr - 80);
           audioEngine.playDaduCollision();
-          pushAlert("Pedestrian Bumped", "-\u20B980 penalty", "warning");
+          pushHudAlert(s,"Pedestrian Bumped", "-\u20B980 penalty", "warning");
         }
-      } else if (obs.kind === "tana-rickshaw") {
-        if (s.invulnTimer <= 0 && Math.abs(s.x - obs.x) < 0.92 && Math.abs(dzRel) < 1.75) {
-          crashReason = "Clipped a hand-pulled Tana Rickshaw";
-          break;
-        }
-      } else if (obs.kind === "street-animal") {
-        if (
-          s.invulnTimer <= 0 &&
+      } else if (obs.kind === "tana-rickshaw" || obs.kind === "street-animal") {
+        const hitAnimal =
+          obs.kind === "street-animal" &&
           !obs.scattered &&
           Math.abs(s.x - obs.x) < 0.85 &&
-          Math.abs(dzRel) < 1.2
-        ) {
-          crashReason =
-            obs.variant === "cow"
-              ? "Blocked by a Kolkata street cow (honk early with Space)"
-              : "Tripped over a street dog (honk early with Space)";
-          break;
+          Math.abs(dzRel) < 1.2;
+        const hitTana =
+          obs.kind === "tana-rickshaw" &&
+          Math.abs(s.x - obs.x) < 0.92 &&
+          Math.abs(dzRel) < 1.75;
+
+        if (s.invulnTimer <= 0 && (hitAnimal || hitTana)) {
+          s.invulnTimer = 1.1;
+          s.speed = Math.max(GAME_CONSTANTS.BRAKE_SPEED, s.speed * 0.55);
+          s.cameraShake = 0.58;
+          audioEngine.playBumpSparks();
+          if (obs.kind === "street-animal") obs.scattered = true;
+          pushHudAlert(s,
+            obs.kind === "tana-rickshaw" ? "Clipped Tana Rickshaw!" : "Animal Bump!",
+            "Honk early with Space",
+            "warning"
+          );
         }
       }
     }
@@ -661,7 +1165,6 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       isDrifting: input.drift,
     };
 
-    // Camera modes: Low / Normal / High / Roof + B Rear View
     const camOffsets = {
       low: { y: 1.95, z: 4.5, lookY: 1.05, fov: 62 },
       normal: { y: 3.15, z: 5.65, lookY: 1.25, fov: 57 },
@@ -669,7 +1172,8 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       roof: { y: 1.78, z: -0.2, lookY: 1.25, fov: 68 },
     }[settings.cameraMode];
 
-    const boostFovAdd = wantsGas || usingNitro ? 6 : input.brake ? -4 : 0;
+    const boostFovAdd =
+      wantsGas || usingNitro || isSlipstream ? 7 : input.brake ? -4 : 0;
     if (cam instanceof THREE.PerspectiveCamera) {
       cam.fov = THREE.MathUtils.lerp(
         cam.fov,
@@ -692,23 +1196,31 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       cam.lookAt(s.x, s.y + 1.1, s.z + 8);
     } else {
       cam.position.set(s.camX + shakeX, s.camY + shakeY, s.z + camOffsets.z);
-      cam.lookAt(s.x * (settings.cameraMode === "roof" ? 0.95 : 0.45), s.y + camOffsets.lookY, s.z - 11.5);
+      cam.lookAt(
+        s.x * (settings.cameraMode === "roof" ? 0.95 : 0.45),
+        s.y + camOffsets.lookY,
+        s.z - 11.5
+      );
     }
 
-    // Lap computation & Race Finish
+    // Lap computation, Real 8-Racer Position & 6-Gear RPM
     const totalTrackMeters = trackSpec.lapLengthMeters * trackSpec.defaultLaps;
     const currentLap = Math.min(
       trackSpec.defaultLaps,
       Math.floor(s.tripMeters / trackSpec.lapLengthMeters) + 1
     );
     const raceFinished = s.tripMeters >= totalTrackMeters;
-    const progressRatio = Math.min(1, s.tripMeters / Math.max(1, totalTrackMeters));
-    const speedFactor = Math.min(1, Math.max(0, (s.speed - 14) / 22));
-    const overtakesBoost = Math.min(3, Math.floor((s.nearMissCount + s.nitroCollectedThisRun) / 2));
-    const racePosition = Math.max(
-      1,
-      Math.min(8, Math.round(8 - progressRatio * 5.2 - speedFactor * 1.4 - overtakesBoost * 0.45))
-    );
+
+    let aheadCount = 0;
+    for (const rival of s.rivals) {
+      if (rival.z < s.z) aheadCount++;
+    }
+    const racePosition = 1 + aheadCount;
+
+    const speedKmh = Math.round(s.speed * GAME_CONSTANTS.SPEED_DISPLAY_FACTOR);
+    const gear = Math.max(1, Math.min(6, Math.ceil(speedKmh / 18)));
+    const gearMin = (gear - 1) * 18;
+    const rpmRatio = THREE.MathUtils.clamp((speedKmh - gearMin) / 18, 0.28, 0.98);
 
     const buildSnapshot = (
       nextPhase: GamePhase,
@@ -717,16 +1229,19 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     ): HudSnapshot => {
       const distKm = s.tripMeters / 1000;
       const fareRounded = Math.round(s.fareInr);
-      const coinsEarned = Math.round(
-        (fareRounded * 0.65 + (finished ? 180 : 0)) * diffCfg.rewardMultiplier
-      );
+      const starGoals = {
+        finishTop3: racePosition <= 3,
+        wreckOne: s.wrecksCount >= 1,
+        underTargetTime: s.elapsedRaceSec <= targetTimeSec,
+      };
       const stars = !finished
         ? 0
-        : s.challanCount === 0 && s.nearMissCount >= 2
-          ? 3
-          : s.challanCount <= 1
-            ? 2
-            : 1;
+        : Math.max(
+            1,
+            (starGoals.finishTop3 ? 1 : 0) +
+              (starGoals.wreckOne ? 1 : 0) +
+              (starGoals.underTargetTime ? 1 : 0)
+          );
 
       const now = performance.now();
       s.alerts = s.alerts.filter((a) => now - a.timestamp < 3200);
@@ -734,18 +1249,25 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
 
       return {
         phase: nextPhase,
+        countdownStep: -1,
         fareInr: fareRounded,
-        coinsEarned,
+        coinsEarned: 0,
         distanceKm: distKm,
         lap: currentLap,
         totalLaps: trackSpec.defaultLaps,
         lapTimeSec: s.elapsedRaceSec,
+        targetTimeSec,
         racePosition,
         totalRacers: 8,
-        speedKmh: Math.round(s.speed * GAME_CONSTANTS.SPEED_DISPLAY_FACTOR),
+        speedKmh,
+        gear,
+        rpmRatio,
         speedLimitKmh: GAME_CONSTANTS.POLICE_SPEED_LIMIT_KMH,
         nitroCharge: Math.round(s.nitroCharge),
         nitroCollectedThisRun: s.nitroCollectedThisRun,
+        fireAmmo: s.fireAmmo,
+        wrecksCount: s.wrecksCount,
+        isSlipstream,
         armourLeft: s.armourLeft,
         maxArmour,
         fps: s.currentFps,
@@ -765,10 +1287,13 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         policeFlash: s.policeFlash,
         raceFinished: finished,
         starsEarned: stars,
+        starGoals,
         crashReason: reason,
         bestFareInr: Math.max(bestFareInr, fareRounded),
         bestDistanceKm: Math.max(bestDistanceKm, distKm),
         policeMarkers: policeMarkers.slice(0, 2),
+        rivalDots,
+        targetReticle,
         alerts: [...s.alerts],
       };
     };
@@ -791,6 +1316,7 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       s.hudSyncAccum = 0;
       onHudUpdate(buildSnapshot("playing", null, false));
     }
+    syncThreePools();
   });
 
   return (
@@ -803,6 +1329,11 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         gridBaseZ={-trackSpec.startDistanceMeters}
       />
       <PlayerAuto visualRef={playerVisualRef} autoSpec={autoSpec} />
+      <RivalRacersPool groupRef={rivalsGroupRef} />
+      <CombatAndEffectsPool
+        boltsGroupRef={boltsGroupRef}
+        particlesGroupRef={particlesGroupRef}
+      />
       <ObstaclePool obstacles={renderedObstacles} />
     </>
   );
@@ -811,6 +1342,7 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
 interface KolkataGameSceneProps {
   phase: GamePhase;
   isPaused: boolean;
+  startCountdown: boolean;
   autoSpec: AutoSpec;
   autoSwapNonce: number;
   trackSpec: TrackSpec;
@@ -829,6 +1361,7 @@ interface KolkataGameSceneProps {
 export const KolkataGameScene: React.FC<KolkataGameSceneProps> = ({
   phase,
   isPaused,
+  startCountdown,
   autoSpec,
   autoSwapNonce,
   trackSpec,
@@ -855,6 +1388,7 @@ export const KolkataGameScene: React.FC<KolkataGameSceneProps> = ({
         key={`${runKey}-${trackSpec.id}`}
         phase={phase}
         isPaused={isPaused}
+        startCountdown={startCountdown}
         autoSpec={autoSpec}
         autoSwapNonce={autoSwapNonce}
         trackSpec={trackSpec}

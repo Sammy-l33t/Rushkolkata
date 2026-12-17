@@ -277,11 +277,15 @@ export function getAutoRearBodyTexture(
   }
 
   ctx.fillStyle = "#E4E4E7";
-  ctx.fillRect(238, 208, 36, 22);
+  ctx.fillRect(238, 200, 36, 22);
   ctx.fillStyle = "#18181B";
   ctx.font = "bold 11px monospace";
   ctx.textAlign = "center";
-  ctx.fillText("RE", 256, 223);
+  ctx.fillText("RE", 256, 215);
+
+  ctx.fillStyle = "#FACC15";
+  ctx.font = "bold 20px sans-serif";
+  ctx.fillText("HORN OK PLEASE", 256, 254);
 
   const parts = plateNumber.split("-");
   const topLine = parts.length >= 2 ? `${parts[0]}-${parts[1]}-` : plateNumber;
@@ -954,6 +958,81 @@ export function getAutoUnderRingTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Red-and-white striped highway median divider texture
+ */
+export function getRedWhiteDividerTexture(): THREE.CanvasTexture {
+  const key = "red-white-divider";
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 === 0 ? "#DC2626" : "#F8FAFC";
+    ctx.fillRect(i * 32, 0, 32, 64);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 1);
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Overhead Green Directional Highway Gantry Sign (Bengali + English)
+ */
+export function getHighwayGantryTexture(
+  variant: "howrah" | "esplanade" | "shyambazar"
+): THREE.CanvasTexture {
+  const key = `gantry-${variant}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 768;
+  canvas.height = 192;
+  const ctx = canvas.getContext("2d")!;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+
+  const labels = {
+    howrah: { en: "HOWRAH BRIDGE  ↑  2 KM", bn: "হাওড়া ব্রিজ" },
+    esplanade: { en: "ESPLANADE / DHARMATALA  ↑", bn: "ধর্মতলা • পার্ক স্ট্রিট" },
+    shyambazar: { en: "SHYAMBAZAR 5-POINT  ↑", bn: "শ্যামবাজার • উত্তর কলকাতা" },
+  }[variant];
+
+  const draw = () => {
+    ctx.fillStyle = "#0F5E38";
+    ctx.fillRect(0, 0, 768, 192);
+    ctx.strokeStyle = "#F8FAFC";
+    ctx.lineWidth = 8;
+    ctx.strokeRect(10, 10, 748, 172);
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.textAlign = "center";
+    ctx.font = 'bold 42px "Noto Serif Bengali", sans-serif';
+    ctx.fillText(labels.bn, 384, 82);
+
+    ctx.fillStyle = "#FDE047";
+    ctx.font = "bold 30px sans-serif";
+    ctx.fillText(labels.en, 384, 142);
+
+    tex.needsUpdate = true;
+  };
+
+  draw();
+  registerFontRefresh(draw);
   textureCache.set(key, tex);
   return tex;
 }

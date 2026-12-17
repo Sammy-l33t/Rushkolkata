@@ -220,8 +220,14 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
         ? Math.sin(t * (12 + v.speed * 0.42)) * 0.018 + Math.sin(t * 27) * 0.007
         : Math.sin(t * 16) * 0.003;
 
-    const driftMul = v.isDrifting ? 1.35 : 1.0;
-    const targetRoll = THREE.MathUtils.clamp(-v.vx * 0.036 * driftMul, -0.24, 0.24);
+    // Dramatic 3-wheeler outward chassis roll (12°-16° = 0.21-0.28 rad during hard turns/drifts at speed)
+    const speedFactor = THREE.MathUtils.clamp(v.speed / 28, 0.35, 1.25);
+    const driftMul = v.isDrifting ? 1.32 : 1.0;
+    const targetRoll = THREE.MathUtils.clamp(
+      -v.vx * 0.026 * driftMul * speedFactor,
+      -0.28,
+      0.28
+    );
     const targetPitch = v.isBraking ? 0.068 : v.isBoosting ? -0.055 : 0;
 
     // Showcase swap bounce + spin

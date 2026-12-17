@@ -30,6 +30,7 @@ import {
   HomeTab,
   HudSnapshot,
   InputState,
+  RaceSubPhase,
   TrackId,
 } from "@/types/game";
 import { DailyRewardsModal } from "./hud/DailyRewardsModal";
@@ -94,20 +95,27 @@ function makeInitialHud(trackId: TrackId): HudSnapshot {
   const track = getTrackById(trackId);
   return {
     phase: "menu",
+    countdownStep: -1,
     fareInr: GAME_CONSTANTS.BASE_FARE_INR,
     coinsEarned: 0,
     distanceKm: 0,
     lap: 1,
     totalLaps: track.defaultLaps,
     lapTimeSec: 0,
+    targetTimeSec: Math.round((track.lapLengthMeters * track.defaultLaps) / 22.5),
     racePosition: 8,
     totalRacers: 8,
     speedKmh: 0,
+    gear: 1,
+    rpmRatio: 0.25,
     speedLimitKmh: GAME_CONSTANTS.POLICE_SPEED_LIMIT_KMH,
-    nitroCharge: 60,
+    nitroCharge: 75,
     nitroCollectedThisRun: 0,
-    armourLeft: 1,
-    maxArmour: 1,
+    fireAmmo: 6,
+    wrecksCount: 0,
+    isSlipstream: false,
+    armourLeft: 2,
+    maxArmour: 2,
     fps: 60,
     zone: trackId,
     routeStage:
@@ -130,15 +138,28 @@ function makeInitialHud(trackId: TrackId): HudSnapshot {
     policeFlash: 0,
     raceFinished: false,
     starsEarned: 0,
+    starGoals: {
+      finishTop3: false,
+      wreckOne: false,
+      underTargetTime: true,
+    },
     crashReason: null,
     bestFareInr: GAME_CONSTANTS.BASE_FARE_INR,
     bestDistanceKm: 0,
     policeMarkers: [],
+    rivalDots: [],
+    targetReticle: { visible: false, xPct: 50, yPct: 50, targetName: "" },
     alerts: [],
   };
 }
 
 const CAMERA_ORDER: CameraMode[] = ["low", "normal", "high", "roof"];
+
+const LOADING_MESSAGES = [
+  "Warming up the engine...",
+  "Building North Kolkata Gali...",
+  "Heading to Howrah Bridge...",
+];
 
 export const KolkataAutoRushGame: React.FC = () => {
   const progress = useSyncExternalStore(
@@ -148,6 +169,9 @@ export const KolkataAutoRushGame: React.FC = () => {
   );
 
   const [phase, setPhase] = useState<GamePhase>("menu");
+  const [raceSubPhase, setRaceSubPhase] = useState<RaceSubPhase>("racing");
+  const [loadingPct, setLoadingPct] = useState(0);
+  const [loadingStatus, setLoadingStatus] = useState(LOADING_MESSAGES[0]);
   const [isPaused, setIsPaused] = useState(false);
   const [runKey, setRunKey] = useState(0);
   const [autoSwapNonce, setAutoSwapNonce] = useState(0);
@@ -168,6 +192,7 @@ export const KolkataAutoRushGame: React.FC = () => {
     rearView: false,
     hornPressed: false,
     hornJustPressed: false,
+    firePressed: false,
   });
 
   const selectedAuto = getAutoById(progress.selectedAutoId);
@@ -185,6 +210,31 @@ export const KolkataAutoRushGame: React.FC = () => {
     progress.settings.effectsVol,
     progress.settings.muted,
   ]);
+
+  // Animated Loading Progress Stepper
+  useEffect(() => {
+    if (phase !== "playing" || raceSubPhase !== "loading") return;
+    let pct = 8;
+    const timer = setInterval(() => {
+      pct = Math.min(100, pct + 14);
+      setLoadingPct(pct);
+      const msgIdx = pct < 40 ? 0 : pct < 75 ? 1 : 2;
+      setLoadingStatus(LOADING_MESSAGES[msgIdx]);
+      if (pct >= 100) {
+        clearInterval(timer);
+        const alreadySeen = progress.seenTrackIntros.includes(
+          progress.selectedTrackId
+        );
+        if (alreadySeen) {
+          setRaceSubPhase("countdown");
+          setRunKey((k) => k + 1);
+        } else {
+          setRaceSubPhase("guide");
+        }
+      }
+    }, 150);
+    return () => clearInterval(timer);
+  }, [phase, raceSubPhase, progress.seenTrackIntros, progress.selectedTrackId]);
 
   const handleSceneReady = useCallback(() => {
     setSceneReady(true);
@@ -309,6 +359,9 @@ export const KolkataAutoRushGame: React.FC = () => {
     if (!sceneReady) return;
     audioEngine.init();
     setIsPaused(false);
+    setLoadingPct(8);
+    setLoadingStatus(LOADING_MESSAGES[0]);
+    setRaceSubPhase("loading");
     setRunKey((k) => k + 1);
     setHud((prev) => ({
       ...makeInitialHud(progress.selectedTrackId),
@@ -319,9 +372,22 @@ export const KolkataAutoRushGame: React.FC = () => {
     setPhase("playing");
   }, [sceneReady, progress.selectedTrackId]);
 
+  const handleDismissGuide = useCallback(() => {
+    audioEngine.init();
+    mutateProgress((prev) => ({
+      ...prev,
+      seenTrackIntros: prev.seenTrackIntros.includes(prev.selectedTrackId)
+        ? prev.seenTrackIntros
+        : [...prev.seenTrackIntros, prev.selectedTrackId],
+    }));
+    setRaceSubPhase("countdown");
+    setRunKey((k) => k + 1);
+  }, []);
+
   const handleRestart = useCallback(() => {
     audioEngine.init();
     setIsPaused(false);
+    setRaceSubPhase("countdown");
     inputRef.current = {
       left: false,
       right: false,
@@ -331,6 +397,7 @@ export const KolkataAutoRushGame: React.FC = () => {
       rearView: false,
       hornPressed: false,
       hornJustPressed: false,
+      firePressed: false,
     };
     setRunKey((k) => k + 1);
     setHud((prev) => ({
@@ -344,6 +411,7 @@ export const KolkataAutoRushGame: React.FC = () => {
 
   const handleReturnHome = useCallback(() => {
     setIsPaused(false);
+    setRaceSubPhase("racing");
     setRunKey((k) => k + 1);
     setHud((prev) => ({
       ...makeInitialHud(progress.selectedTrackId),
@@ -355,10 +423,10 @@ export const KolkataAutoRushGame: React.FC = () => {
   }, [progress.selectedTrackId]);
 
   const handleTogglePause = useCallback(() => {
-    if (phase === "playing") {
+    if (phase === "playing" && raceSubPhase !== "loading" && raceSubPhase !== "guide") {
       setIsPaused((p) => !p);
     }
-  }, [phase]);
+  }, [phase, raceSubPhase]);
 
   const handleHudUpdate = useCallback((snapshot: HudSnapshot) => {
     setHud(snapshot);
@@ -430,7 +498,15 @@ export const KolkataAutoRushGame: React.FC = () => {
 
   const handleTouchInput = useCallback(
     (
-      key: "left" | "right" | "accelerate" | "brake" | "horn" | "drift",
+      key:
+        | "left"
+        | "right"
+        | "accelerate"
+        | "brake"
+        | "horn"
+        | "drift"
+        | "fire"
+        | "rearView",
       active: boolean
     ) => {
       if (key === "horn") {
@@ -440,6 +516,10 @@ export const KolkataAutoRushGame: React.FC = () => {
         } else {
           inputRef.current.hornPressed = false;
         }
+        return;
+      }
+      if (key === "fire") {
+        inputRef.current.firePressed = active;
         return;
       }
       inputRef.current[key] = active;
@@ -466,6 +546,7 @@ export const KolkataAutoRushGame: React.FC = () => {
       if (code === "KeyS" || code === "ArrowDown") inputRef.current.brake = true;
       if (code === "ShiftLeft" || code === "ShiftRight") inputRef.current.drift = true;
       if (code === "KeyB") inputRef.current.rearView = true;
+      if (code === "KeyF") inputRef.current.firePressed = true;
 
       if (code === "Space" && !e.repeat) {
         inputRef.current.hornPressed = true;
@@ -491,6 +572,7 @@ export const KolkataAutoRushGame: React.FC = () => {
       if (code === "KeyS" || code === "ArrowDown") inputRef.current.brake = false;
       if (code === "ShiftLeft" || code === "ShiftRight") inputRef.current.drift = false;
       if (code === "KeyB") inputRef.current.rearView = false;
+      if (code === "KeyF") inputRef.current.firePressed = false;
       if (code === "Space") inputRef.current.hornPressed = false;
     };
 
@@ -521,12 +603,16 @@ export const KolkataAutoRushGame: React.FC = () => {
     (m) => m.progress >= m.target
   ).length;
 
+  const freezeForOverlay =
+    isPaused || raceSubPhase === "loading" || raceSubPhase === "guide";
+
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#070815]">
       <SceneErrorBoundary>
         <KolkataGameScene
           phase={phase}
-          isPaused={isPaused}
+          isPaused={freezeForOverlay}
+          startCountdown={raceSubPhase === "countdown" || raceSubPhase === "racing"}
           autoSpec={selectedAuto}
           autoSwapNonce={autoSwapNonce}
           trackSpec={selectedTrack}
@@ -545,6 +631,9 @@ export const KolkataAutoRushGame: React.FC = () => {
 
       <GameHud
         hud={hud}
+        raceSubPhase={raceSubPhase}
+        loadingPct={loadingPct}
+        loadingStatus={loadingStatus}
         isPaused={isPaused}
         sceneReady={sceneReady}
         streakDay={progress.streakDay}
@@ -567,6 +656,7 @@ export const KolkataAutoRushGame: React.FC = () => {
         onCycleCamera={handleCycleCamera}
         onToggleMute={handleToggleMute}
         onTogglePause={handleTogglePause}
+        onDismissGuide={handleDismissGuide}
         onStartRace={handleStartRace}
         onRestart={handleRestart}
         onReturnHome={handleReturnHome}

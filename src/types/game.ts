@@ -24,6 +24,8 @@ export type RouteStageId =
 
 export type GamePhase = "menu" | "playing" | "gameover";
 
+export type RaceSubPhase = "loading" | "guide" | "countdown" | "racing";
+
 export type ObstacleKind =
   | "police-checkpost"
   | "angry-dadu"
@@ -32,7 +34,8 @@ export type ObstacleKind =
   | "street-animal"
   | "tana-rickshaw"
   | "pedestrian"
-  | "nitro-canister";
+  | "nitro-canister"
+  | "boost-ammo";
 
 export interface HudAlert {
   id: number;
@@ -48,20 +51,41 @@ export interface MiniMapPoliceMarker {
   aheadMeters: number;
 }
 
+export interface RivalDot {
+  id: number;
+  routeProgress: number;
+  color: string;
+  wrecked: boolean;
+}
+
+export interface TargetReticleState {
+  visible: boolean;
+  xPct: number;
+  yPct: number;
+  targetName: string;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
+  countdownStep: number; // 3, 2, 1, 0 ("CHOLO!"), -1 (racing)
   fareInr: number;
   coinsEarned: number;
   distanceKm: number;
   lap: number;
   totalLaps: number;
   lapTimeSec: number;
+  targetTimeSec: number;
   racePosition: number;
   totalRacers: number;
   speedKmh: number;
+  gear: number; // 1..6
+  rpmRatio: number; // 0..1
   speedLimitKmh: number;
   nitroCharge: number; // 0..100
   nitroCollectedThisRun: number;
+  fireAmmo: number;
+  wrecksCount: number;
+  isSlipstream: boolean;
   armourLeft: number;
   maxArmour: number;
   fps: number;
@@ -81,10 +105,17 @@ export interface HudSnapshot {
   policeFlash: number;
   raceFinished: boolean;
   starsEarned: number;
+  starGoals: {
+    finishTop3: boolean;
+    wreckOne: boolean;
+    underTargetTime: boolean;
+  };
   crashReason: string | null;
   bestFareInr: number;
   bestDistanceKm: number;
   policeMarkers: MiniMapPoliceMarker[];
+  rivalDots: RivalDot[];
+  targetReticle: TargetReticleState;
   alerts: HudAlert[];
 }
 
@@ -97,4 +128,5 @@ export interface InputState {
   rearView: boolean;
   hornPressed: boolean;
   hornJustPressed: boolean;
+  firePressed: boolean;
 }

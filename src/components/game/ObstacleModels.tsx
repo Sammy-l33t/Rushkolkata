@@ -850,25 +850,76 @@ const NitroCanisterMesh: React.FC<{ entity: ObstacleEntity }> = ({ entity }) => 
 
   return (
     <group ref={groupRef}>
-      {/* Glowing Hooghly Electric Teal N2O Cylinder */}
+      {/* Tall Electric Green Vertical Light Pillar */}
+      <mesh position={[0, 4.5, 0]} rotation={[0, 0, -0.22]}>
+        <cylinderGeometry args={[0.26, 0.42, 10.5, 14, 1, true]} />
+        <meshBasicMaterial
+          color="#00E5B4"
+          transparent
+          opacity={0.2}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
+      </mesh>
       <mesh>
-        <capsuleGeometry args={[0.2, 0.44, 8, 14]} />
+        <capsuleGeometry args={[0.22, 0.46, 8, 14]} />
         <meshStandardMaterial
           color="#00E5B4"
           emissive="#00E5B4"
-          emissiveIntensity={2.6}
+          emissiveIntensity={2.8}
           metalness={0.55}
           roughness={0.2}
         />
       </mesh>
-      <mesh position={[0, 0.38, 0]}>
+      <mesh position={[0, 0.4, 0]}>
         <cylinderGeometry args={[0.07, 0.09, 0.12, 10]} />
         <meshStandardMaterial color="#E4E4E7" metalness={0.85} roughness={0.2} />
       </mesh>
-      {/* Ground glow ring */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.68, 0]}>
-        <ringGeometry args={[0.28, 0.45, 16]} />
-        <meshBasicMaterial color="#00E5B4" transparent opacity={0.48} />
+        <ringGeometry args={[0.3, 0.52, 16]} />
+        <meshBasicMaterial color="#00E5B4" transparent opacity={0.58} />
+      </mesh>
+    </group>
+  );
+};
+
+const BoostAmmoPickupMesh: React.FC<{ entity: ObstacleEntity }> = ({ entity }) => {
+  const groupRef = useRef<THREE.Group>(null);
+
+  useFrame(({ clock }) => {
+    if (!groupRef.current) return;
+    groupRef.current.visible = !entity.collected;
+    const bob = Math.sin(clock.elapsedTime * 4.2 + entity.id) * 0.14;
+    groupRef.current.position.set(entity.x, entity.y + 0.72 + bob, entity.z);
+    groupRef.current.rotation.y = -clock.elapsedTime * 2.5 + entity.id;
+  });
+
+  return (
+    <group ref={groupRef}>
+      {/* Tall Amber-Orange Vertical Light Pillar */}
+      <mesh position={[0, 4.5, 0]}>
+        <cylinderGeometry args={[0.26, 0.42, 10.5, 14, 1, true]} />
+        <meshBasicMaterial
+          color="#FF8A3D"
+          transparent
+          opacity={0.22}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
+      </mesh>
+      <mesh rotation={[0.45, 0.45, 0]}>
+        <octahedronGeometry args={[0.36, 0]} />
+        <meshStandardMaterial
+          color="#FFB830"
+          emissive="#FF5E3A"
+          emissiveIntensity={2.8}
+          metalness={0.45}
+          roughness={0.2}
+        />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.68, 0]}>
+        <ringGeometry args={[0.3, 0.52, 16]} />
+        <meshBasicMaterial color="#FFB830" transparent opacity={0.58} />
       </mesh>
     </group>
   );
@@ -897,6 +948,8 @@ export const ObstaclePool: React.FC<{ obstacles: ObstacleEntity[] }> = ({
             return <TanaRickshawMesh key={entity.id} entity={entity} />;
           case "nitro-canister":
             return <NitroCanisterMesh key={entity.id} entity={entity} />;
+          case "boost-ammo":
+            return <BoostAmmoPickupMesh key={entity.id} entity={entity} />;
         }
       })}
     </group>
