@@ -1,6 +1,7 @@
+import { DIFFICULTY_PRESETS } from "@/data/tracks";
 import { GAME_CONSTANTS } from "@/game/constants";
 import { getZoneStateAtDistance } from "@/game/zones";
-import { ObstacleKind } from "@/types/game";
+import { DifficultyId, ObstacleKind } from "@/types/game";
 
 export interface ObstacleEntity {
   id: number;
@@ -10,10 +11,8 @@ export interface ObstacleEntity {
   z: number;
   vx: number;
   vz: number;
-  // Police checkpost gap center & half-width
   gapX: number;
   gapHalfWidth: number;
-  // Dynamic states
   laneCutTriggered: boolean;
   targetX: number;
   scattered: boolean;
@@ -30,42 +29,60 @@ export interface ObstacleEntity {
   nearMissRewarded: boolean;
   bellPlayed: boolean;
   whooshPlayed: boolean;
+  collected: boolean;
   variant: "cow" | "dog";
-  oncoming: boolean; // oncoming traffic on Howrah Bridge right/far lanes
+  oncoming: boolean;
 }
 
 export function pickObstacleKind(
   distanceMeters: number,
-  lastKind: ObstacleKind | null
+  lastKind: ObstacleKind | null,
+  difficulty: DifficultyId
 ): ObstacleKind {
   const { zone } = getZoneStateAtDistance(distanceMeters);
+  const diff = DIFFICULTY_PRESETS[difficulty];
   const r = Math.random();
 
+  if (r < diff.nitroRate && lastKind !== "nitro-canister") {
+    return "nitro-canister";
+  }
+
+  const r2 = Math.random();
   if (zone === "howrah-bridge") {
-    if (r < 0.42) return "ambassador-taxi";
-    if (r < 0.72) return "kolkata-minibus";
-    if (r < 0.88 && lastKind !== "police-checkpost") return "police-checkpost";
+    if (r2 < 0.42) return "ambassador-taxi";
+    if (r2 < 0.72) return "kolkata-minibus";
+    if (r2 < 0.88 && lastKind !== "police-checkpost") return "police-checkpost";
+    return "ambassador-taxi";
+  }
+
+  if (zone === "park-street") {
+    if (r2 < 0.38) return "ambassador-taxi";
+    if (r2 < 0.65) return "kolkata-minibus";
+    if (r2 < 0.82 && lastKind !== "police-checkpost") return "police-checkpost";
+    if (r2 < 0.92) return "pedestrian";
     return "ambassador-taxi";
   }
 
   // North Kolkata Gali mix
-  if (r < 0.18 && lastKind !== "police-checkpost") return "police-checkpost";
-  if (r < 0.34) return "angry-dadu";
-  if (r < 0.5) return "street-animal";
-  if (r < 0.64) return "tana-rickshaw";
-  if (r < 0.76) return "pedestrian";
-  if (r < 0.9) return "ambassador-taxi";
+  if (r2 < 0.18 && lastKind !== "police-checkpost") return "police-checkpost";
+  if (r2 < 0.34) return "angry-dadu";
+  if (r2 < 0.5) return "street-animal";
+  if (r2 < 0.64) return "tana-rickshaw";
+  if (r2 < 0.76) return "pedestrian";
+  if (r2 < 0.9) return "ambassador-taxi";
   return "kolkata-minibus";
 }
 
 export function createObstacle(
   id: number,
   spawnZ: number,
-  lastKind: ObstacleKind | null
+  lastKind: ObstacleKind | null,
+  difficulty: DifficultyId
 ): ObstacleEntity {
   const dist = Math.max(0, -spawnZ);
   const { zone, roadWidth, elevation } = getZoneStateAtDistance(dist);
-  const kind = pickObstacleKind(dist, lastKind);
+  const diff = DIFFICULTY_PRESETS[difficulty];
+  const kind = pickObstacleKind(dist, lastKind, difficulty);
   const halfRoad = roadWidth * 0.5 - 1.05;
 
   const randX = () => (Math.random() * 2 - 1) * halfRoad;
@@ -96,23 +113,31 @@ export function createObstacle(
     nearMissRewarded: false,
     bellPlayed: false,
     whooshPlayed: false,
+    collected: false,
     variant: "cow",
     oncoming: false,
   };
+
+  if (kind === "nitro-canister") {
+    return {
+      ...base,
+      x: randX(),
+    };
+  }
 
   if (kind === "police-checkpost") {
     const gapX = (Math.random() * 2 - 1) * Math.max(0.8, halfRoad - 0.85);
     return {
       ...base,
       gapX,
-      gapHalfWidth: 1.22,
+      gapHalfWidth: 1.28 / diff.gapStrictness,
     };
   }
 
   if (kind === "angry-dadu" || kind === "pedestrian") {
     const startLeft = Math.random() < 0.5;
     const startX = startLeft ? -halfRoad - 0.35 : halfRoad + 0.35;
-    const walkSpeed = kind === "angry-dadu" ? 1.5 : 1.9;
+    const walkSpeed = (kind === "angry-dadu" ? 1.5 : 1.9) * diff.trafficSpeedScale;
     return {
       ...base,
       x: startX,
@@ -122,17 +147,18 @@ export function createObstacle(
   }
 
   if (kind === "ambassador-taxi") {
-    const oncoming = zone === "howrah-bridge" && Math.random() < 0.34;
+    const oncoming = (zone === "howrah-bridge" || zone === "park-street") && Math.random() < 0.34;
     const laneX = oncoming
-      ? 1.5 + Math.random() * (halfRoad - 1.5)
-      : zone === "howrah-bridge"
+      ? 1.5 + Math.random() * Math.max(0.5, halfRoad - 1.5)
+      : zone !== "north-gali"
         ? -halfRoad + Math.random() * (halfRoad + 0.8)
         : randX();
     const cutDir = laneX > 0 ? -1 : 1;
     const targetX = oncoming
       ? laneX
       : Math.max(-halfRoad, Math.min(halfRoad, laneX + cutDir * (1.8 + Math.random() * 1.4)));
-    const taxiSpeed = oncoming ? 13.5 : zone === "howrah-bridge" ? -13.5 : -9.0;
+    const taxiSpeed =
+      (oncoming ? 13.0 : zone !== "north-gali" ? -13.5 : -9.0) * diff.trafficSpeedScale;
     return {
       ...base,
       x: laneX,
@@ -143,18 +169,17 @@ export function createObstacle(
   }
 
   if (kind === "kolkata-minibus") {
-    const oncoming = zone === "howrah-bridge" && Math.random() < 0.42;
+    const oncoming = (zone === "howrah-bridge" || zone === "park-street") && Math.random() < 0.4;
     const startX = oncoming
       ? 2.0 + Math.random() * Math.max(0.5, halfRoad - 2.0)
       : Math.min(halfRoad - 0.4, 0.6 + Math.random() * 2.2);
-    // Non-oncoming mini-buses drift toward the left lane with turn-signal blinks
     const targetX = oncoming
       ? startX
       : Math.max(-halfRoad + 0.45, startX - (2.4 + Math.random() * 1.4));
     return {
       ...base,
       x: startX,
-      vz: oncoming ? 12.0 : -10.5,
+      vz: (oncoming ? 12.0 : -10.5) * diff.trafficSpeedScale,
       targetX,
       oncoming,
     };
@@ -168,7 +193,6 @@ export function createObstacle(
     };
   }
 
-  // street-animal (cow or dog)
   return {
     ...base,
     kind: "street-animal",
@@ -178,11 +202,15 @@ export function createObstacle(
   };
 }
 
-export function getSpawnInterval(distanceMeters: number): number {
+export function getSpawnInterval(
+  distanceMeters: number,
+  difficulty: DifficultyId
+): number {
   const { zone } = getZoneStateAtDistance(distanceMeters);
-  const difficultyRamp = Math.min(8, distanceMeters / 280);
-  const base = zone === "howrah-bridge" ? 23 : 25;
-  return Math.max(15, base - difficultyRamp + Math.random() * 5.5);
+  const diff = DIFFICULTY_PRESETS[difficulty];
+  const difficultyRamp = Math.min(7, distanceMeters / 300);
+  const base = zone === "north-gali" ? 25 : 22;
+  return Math.max(13, (base - difficultyRamp) * diff.spawnIntervalScale + Math.random() * 5);
 }
 
 export function getRoadHalfBound(distanceMeters: number): number {

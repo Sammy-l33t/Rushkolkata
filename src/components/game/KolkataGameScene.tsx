@@ -4,6 +4,9 @@ import React, { useCallback, useRef, useState } from "react";
 import * as THREE from "three";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { audioEngine } from "@/audio/KolkataAudioEngine";
+import { AutoSpec } from "@/data/autos";
+import { GameSettings, UpgradeLevels } from "@/data/playerProgress";
+import { DIFFICULTY_PRESETS, TrackSpec } from "@/data/tracks";
 import { GAME_CONSTANTS } from "@/game/constants";
 import {
   createObstacle,
@@ -13,6 +16,7 @@ import {
 } from "@/game/obstacleSimulation";
 import { getCrosswindAt, getZoneStateAtDistance } from "@/game/zones";
 import {
+  DifficultyId,
   GamePhase,
   HudAlert,
   HudSnapshot,
@@ -27,7 +31,12 @@ import { PlayerAuto, PlayerAutoVisualRef } from "./PlayerAuto";
 
 interface InnerWorldProps {
   phase: GamePhase;
-  startZone: ZoneId;
+  autoSpec: AutoSpec;
+  autoSwapNonce: number;
+  trackSpec: TrackSpec;
+  difficulty: DifficultyId;
+  upgrades: UpgradeLevels;
+  settings: GameSettings;
   bestFareInr: number;
   bestDistanceKm: number;
   inputRef: React.MutableRefObject<InputState>;
@@ -35,30 +44,68 @@ interface InnerWorldProps {
   onGameOver: (snapshot: HudSnapshot) => void;
 }
 
+function getGuideCallout(
+  event: "start" | "bridge" | "park" | "nitro",
+  settings: GameSettings
+): string {
+  const persona = settings.guidePersona === "dada" ? "Dada" : "Didi";
+  if (settings.guideLanguage === "Bengali") {
+    if (event === "start") return `${persona}: চলো, নো রিফিউজাল!`;
+    if (event === "bridge") return `${persona}: হাওড়া ব্রিজ সামনে, সাবধানে!`;
+    if (event === "park") return `${persona}: পার্ক স্ট্রিট নাইট রাশ!`;
+    return `${persona}: নাইট্রো বুস্ট অন!`;
+  }
+  if (settings.guideLanguage === "Hindi") {
+    if (event === "start") return `${persona}: Chalo bhai, No Refusal!`;
+    if (event === "bridge") return `${persona}: Howrah Bridge par tez hawa hai!`;
+    if (event === "park") return `${persona}: Park Street neon stretch!`;
+    return `${persona}: Full nitro boost!`;
+  }
+  if (settings.guideLanguage === "English") {
+    if (event === "start") return `${persona}: Green light! Push the throttle!`;
+    if (event === "bridge") return `${persona}: Watch the Hooghly crosswinds!`;
+    if (event === "park") return `${persona}: Park Street neon stretch ahead!`;
+    return `${persona}: N2O boost engaged!`;
+  }
+  // Auto · Banglish
+  if (event === "start") return `${persona}: Cholo guru, No Refusal!`;
+  if (event === "bridge") return `${persona}: Howrah Bridge eshe geche, hawa samlao!`;
+  if (event === "park") return `${persona}: Park Street neon rush!`;
+  return `${persona}: Full N2O boost dada!`;
+}
+
 const InnerWorld: React.FC<InnerWorldProps> = ({
   phase,
-  startZone,
+  autoSpec,
+  autoSwapNonce,
+  trackSpec,
+  difficulty,
+  upgrades,
+  settings,
   bestFareInr,
   bestDistanceKm,
   inputRef,
   onHudUpdate,
   onGameOver,
 }) => {
-  const initialWorldDist =
-    startZone === "howrah-bridge" ? GAME_CONSTANTS.BRIDGE_SPAWN_M : 0;
+  const initialWorldDist = trackSpec.startDistanceMeters;
   const initialZ = -initialWorldDist;
   const initialZoneSample = getZoneStateAtDistance(initialWorldDist);
+
+  const maxArmour = autoSpec.stats.armour >= 85 ? 2 : 1;
 
   const playerVisualRef = useRef<PlayerAutoVisualRef>({
     x: 0,
     y: initialZoneSample.elevation,
     z: initialZ,
     vx: 0,
-    speed: GAME_CONSTANTS.BASE_SPEED,
+    speed: 0,
     slopePitch: initialZoneSample.slopePitch,
     isBoosting: false,
     isBraking: false,
+    isDrifting: false,
     hornPulse: 0,
+    showcaseSpin: 0,
   });
 
   const playerZRef = useRef(initialZ);
@@ -73,13 +120,17 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     vx: 0,
     speed: GAME_CONSTANTS.BASE_SPEED,
     fareInr: GAME_CONSTANTS.BASE_FARE_INR,
+    nitroCharge: 60,
+    nitroCollectedThisRun: 0,
+    armourLeft: maxArmour,
+    invulnTimer: 0,
     hornStyleCount: 0,
     nearMissCount: 0,
     challanCount: 0,
     nextSpawnZ: initialZ - 42,
     nextEntityId: 1,
     lastKind: null as ObstacleKind | null,
-    lastZone: startZone,
+    lastZone: initialZoneSample.zone as ZoneId,
     policeFlash: 0,
     cameraShake: 0,
     camX: 0,
@@ -88,6 +139,13 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     nextAlertId: 1,
     hudSyncAccum: 0,
     lastHornHandled: false,
+    lapStartTime: 0,
+    elapsedRaceSec: 0,
+    fpsFrames: 0,
+    fpsAccum: 0,
+    currentFps: 60,
+    lastSwapNonce: autoSwapNonce,
+    startCalloutSent: false,
   });
 
   const pushAlert = useCallback(
@@ -111,28 +169,61 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     const input = inputRef.current;
     const cam = state.camera;
 
-    // Menu attract-mode gentle cruise
+    // FPS meter
+    s.fpsFrames += 1;
+    s.fpsAccum += rawDelta;
+    if (s.fpsAccum >= 0.45) {
+      s.currentFps = Math.round(s.fpsFrames / s.fpsAccum);
+      s.fpsFrames = 0;
+      s.fpsAccum = 0;
+    }
+
+    // Menu Live 3D Showcase on Checkered Starting Grid
     if (phase === "menu") {
-      s.z -= 7.2 * delta;
-      const worldDist = Math.max(0, -s.z);
+      if (s.lastSwapNonce !== autoSwapNonce) {
+        s.lastSwapNonce = autoSwapNonce;
+        playerVisualRef.current.showcaseSpin = 1.0;
+      }
+      if (playerVisualRef.current.showcaseSpin > 0) {
+        playerVisualRef.current.showcaseSpin = Math.max(
+          0,
+          playerVisualRef.current.showcaseSpin - delta * 2.1
+        );
+      }
+
+      const worldDist = trackSpec.startDistanceMeters;
       const zSample = getZoneStateAtDistance(worldDist);
-      s.x = Math.sin(state.clock.elapsedTime * 0.52) * 1.15;
+      s.z = -worldDist;
+      s.x = 0;
       s.y = zSample.elevation;
       playerZRef.current = s.z;
+
       playerVisualRef.current = {
-        x: s.x,
+        ...playerVisualRef.current,
+        x: 0,
         y: s.y,
         z: s.z,
-        vx: Math.cos(state.clock.elapsedTime * 0.52) * 0.6,
-        speed: 7.2,
+        vx: 0,
+        speed: 0,
         slopePitch: zSample.slopePitch,
         isBoosting: false,
         isBraking: false,
+        isDrifting: false,
         hornPulse: 0,
       };
-      cam.position.set(s.x * 0.45, s.y + 3.25, s.z + 5.75);
-      cam.lookAt(s.x * 0.3, s.y + 1.35, s.z - 9);
-      audioEngine.updateEngine(0.2, false, false, false, zSample.zone, zSample.transition);
+
+      // Gently orbit front-three-quarter camera around selected auto on the grid
+      const t = state.clock.elapsedTime;
+      const orbitX = Math.sin(t * 0.42) * 1.45 - 0.85;
+      const orbitY = s.y + 1.95 + Math.sin(t * 0.65) * 0.12;
+      const orbitZ = s.z - 4.35 + Math.cos(t * 0.38) * 0.3;
+      cam.position.set(orbitX, orbitY, orbitZ);
+      cam.lookAt(0, s.y + 0.72, s.z + 0.45);
+      if (cam instanceof THREE.PerspectiveCamera) {
+        cam.fov = 52;
+        cam.updateProjectionMatrix();
+      }
+      audioEngine.updateEngine(0.15, false, false, false, zSample.zone, zSample.bridgeFactor);
       return;
     }
 
@@ -146,48 +237,91 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       return;
     }
 
-    // Active Playing Loop
+    // Active Race Simulation
+    s.elapsedRaceSec += delta;
+    if (!s.startCalloutSent) {
+      s.startCalloutSent = true;
+      pushAlert(trackSpec.name, getGuideCallout("start", settings), "zone");
+    }
+
+    if (s.invulnTimer > 0) s.invulnTimer = Math.max(0, s.invulnTimer - delta);
+
+    const diffCfg = DIFFICULTY_PRESETS[difficulty];
     const worldDist = Math.max(0, -s.z);
     const zSample = getZoneStateAtDistance(worldDist);
-    const { zone, routeStage, transition, zoneProgress, routeProgress, elevation, slopePitch } =
-      zSample;
+    const {
+      zone,
+      routeStage,
+      bridgeFactor,
+      zoneProgress,
+      routeProgress,
+      elevation,
+      slopePitch,
+    } = zSample;
     const elapsedSec = state.clock.elapsedTime;
 
     if (zone !== s.lastZone) {
       s.lastZone = zone;
-      pushAlert(
-        zone === "howrah-bridge" ? "Howrah Bridge (Rabindra Setu)" : "North Kolkata Gali",
-        zone === "howrah-bridge"
-          ? "Watch for Hooghly crosswinds and fast mini-buses"
-          : "Narrow lanes, shops, and street crossings",
-        "zone"
-      );
+      if (zone === "howrah-bridge") {
+        pushAlert("Howrah Bridge", getGuideCallout("bridge", settings), "zone");
+      } else if (zone === "park-street") {
+        pushAlert("Park Street & Esplanade", getGuideCallout("park", settings), "zone");
+      } else {
+        pushAlert("North Kolkata Gali", "Tight lanes and shop fronts ahead", "zone");
+      }
     }
 
-    // Speed control (W No-Refusal boost, S brake/drift)
-    const bridgeBonus = transition * GAME_CONSTANTS.BRIDGE_SPEED_BONUS;
-    const distanceScaling = Math.min(5.0, s.tripMeters / 480);
+    // Auto Stats + Garage Upgrade Multipliers
+    const speedBonus =
+      ((autoSpec.stats.topSpeed - 55) / 45) * 6.5 + upgrades.engine * 0.9;
+    const accelBonus =
+      ((autoSpec.stats.acceleration - 55) / 45) * 4.5 + upgrades.engine * 0.65;
+    const handlingBonus =
+      ((autoSpec.stats.handling - 55) / 45) * 9.0 + upgrades.tyres * 1.4;
+    const nitroDrainRate = Math.max(12, 26 - upgrades.exhaust * 2.4);
+
+    // Touch auto-gas support
+    const wantsGas =
+      input.accelerate || (settings.touchMode === "auto-gas" && !input.brake);
+    const usingNitro = input.hornPressed && s.nitroCharge > 4;
+
+    if (usingNitro) {
+      s.nitroCharge = Math.max(0, s.nitroCharge - nitroDrainRate * delta);
+    } else {
+      s.nitroCharge = Math.min(100, s.nitroCharge + (4.5 + upgrades.exhaust * 0.9) * delta);
+    }
+
+    const bridgeBonus = bridgeFactor * GAME_CONSTANTS.BRIDGE_SPEED_BONUS;
+    const distanceScaling = Math.min(4.5, s.tripMeters / 520);
+    const baseTop = GAME_CONSTANTS.BASE_SPEED + speedBonus * 0.55;
+    const boostTop =
+      GAME_CONSTANTS.BOOST_SPEED + speedBonus + (usingNitro ? 5.5 : 0);
+
     const targetSpeed = input.brake
       ? GAME_CONSTANTS.BRAKE_SPEED
-      : input.accelerate
-        ? GAME_CONSTANTS.BOOST_SPEED + bridgeBonus + distanceScaling
-        : GAME_CONSTANTS.BASE_SPEED + bridgeBonus + distanceScaling * 0.6;
+      : wantsGas || usingNitro
+        ? boostTop + bridgeBonus + distanceScaling
+        : baseTop + bridgeBonus + distanceScaling * 0.5;
 
-    const accelRate = input.brake ? 22 : input.accelerate ? 13 : 8;
+    const accelRate = input.brake ? 22 : (wantsGas ? 12 : 8) + accelBonus * 0.45;
     s.speed = THREE.MathUtils.lerp(s.speed, targetSpeed, Math.min(1, delta * accelRate));
 
-    // Steering + Howrah Bridge crosswinds
+    // Steering + Drift + Crosswind
     let steerInput = 0;
     if (input.left) steerInput -= 1;
     if (input.right) steerInput += 1;
 
-    const crosswind = getCrosswindAt(worldDist, elapsedSec, transition);
-    s.vx += (steerInput * GAME_CONSTANTS.LATERAL_ACCEL + crosswind * 2.1) * delta;
+    const driftMul = input.drift ? 1.28 : 1.0;
+    const crosswind = getCrosswindAt(worldDist, elapsedSec, bridgeFactor);
+    s.vx +=
+      (steerInput * (GAME_CONSTANTS.LATERAL_ACCEL + handlingBonus) * driftMul +
+        crosswind * 2.0) *
+      delta;
     s.vx *= Math.exp(-GAME_CONSTANTS.LATERAL_DAMPING * delta);
     s.vx = THREE.MathUtils.clamp(
       s.vx,
-      -GAME_CONSTANTS.MAX_LATERAL_SPEED,
-      GAME_CONSTANTS.MAX_LATERAL_SPEED
+      -GAME_CONSTANTS.MAX_LATERAL_SPEED * driftMul,
+      GAME_CONSTANTS.MAX_LATERAL_SPEED * driftMul
     );
 
     s.x += s.vx * delta;
@@ -206,30 +340,27 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     s.y = elevation;
     playerZRef.current = s.z;
 
-    // Fare meter tick
-    s.fareInr += dz * GAME_CONSTANTS.FARE_PER_METER * (input.accelerate ? 1.25 : 1);
+    s.fareInr += dz * GAME_CONSTANTS.FARE_PER_METER * (wantsGas ? 1.25 : 1);
 
-    // Horn action (Spacebar edge trigger)
+    // Spacebar Horn + Nitro Burst
     const hornEdge = input.hornPressed && !s.lastHornHandled;
     s.lastHornHandled = input.hornPressed;
     if (hornEdge) {
       audioEngine.playHorn();
+      if (s.nitroCharge > 12) audioEngine.playNitroBoost();
       playerVisualRef.current.hornPulse = 1.0;
 
       let scatteredCount = 0;
       let frozeCount = 0;
-
       for (const obs of obstaclesRef.current) {
         const ahead = s.z - obs.z;
         if (obs.kind === "street-animal" && !obs.scattered && !obs.frozenByLateHorn) {
           if (ahead > 9 && ahead < 30) {
-            // Honked early: scatters cleanly out of the lane!
             obs.scattered = true;
             obs.scatterDir = obs.x >= s.x ? 1 : -1;
             obs.vx = obs.scatterDir * 8.8;
             scatteredCount++;
           } else if (ahead > 0.5 && ahead <= 9) {
-            // Honked too late: animal freezes startled in the lane!
             obs.frozenByLateHorn = true;
             frozeCount++;
           }
@@ -255,26 +386,25 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       );
     }
 
-    // RPM-linked audio & ambience update
     const speedRatio =
       (s.speed - GAME_CONSTANTS.BRAKE_SPEED) /
       (GAME_CONSTANTS.BOOST_SPEED - GAME_CONSTANTS.BRAKE_SPEED);
     audioEngine.updateEngine(
       speedRatio,
-      input.accelerate,
+      wantsGas || usingNitro,
       input.brake,
       true,
       zone,
-      transition
+      bridgeFactor
     );
 
     // Spawn obstacles ahead
     let poolChanged = false;
     while (s.nextSpawnZ > s.z - 165) {
-      const obs = createObstacle(s.nextEntityId++, s.nextSpawnZ, s.lastKind);
+      const obs = createObstacle(s.nextEntityId++, s.nextSpawnZ, s.lastKind, difficulty);
       s.lastKind = obs.kind;
       obstaclesRef.current.push(obs);
-      s.nextSpawnZ -= getSpawnInterval(Math.max(0, -s.nextSpawnZ));
+      s.nextSpawnZ -= getSpawnInterval(Math.max(0, -s.nextSpawnZ), difficulty);
       poolChanged = true;
     }
 
@@ -327,7 +457,6 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       } else if (obs.kind === "kolkata-minibus") {
         obs.z += obs.vz * delta;
         const ahead = s.z - obs.z;
-        // Mini-buses drift toward the left lane with turn-signal blinks before merging
         if (!obs.oncoming && !obs.laneCutTriggered && ahead < 44 && ahead > 6) {
           obs.laneCutTriggered = true;
         }
@@ -348,10 +477,18 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         obs.y = obsSample.elevation + Math.abs(Math.sin(elapsedSec * 14)) * 0.35;
       }
 
-      const dzRel = obs.z - s.z; // negative = ahead of player
+      const dzRel = obs.z - s.z;
 
-      // Passing Doppler whoosh + Gap Squeeze near-miss bonus on taxis & mini-buses
-      if (obs.kind === "ambassador-taxi" || obs.kind === "kolkata-minibus") {
+      if (obs.kind === "nitro-canister") {
+        if (!obs.collected && Math.abs(s.x - obs.x) < 1.05 && Math.abs(dzRel) < 1.4) {
+          obs.collected = true;
+          s.nitroCharge = Math.min(100, s.nitroCharge + 38);
+          s.nitroCollectedThisRun += 1;
+          s.fareInr += GAME_CONSTANTS.NITRO_COIN_BONUS;
+          audioEngine.playNitroBoost();
+          pushAlert("N2O Canister", getGuideCallout("nitro", settings), "bonus");
+        }
+      } else if (obs.kind === "ambassador-taxi" || obs.kind === "kolkata-minibus") {
         const latDist = Math.abs(s.x - obs.x);
         const safeHalfW = obs.kind === "kolkata-minibus" ? 1.52 : 1.26;
         const safeHalfL = obs.kind === "kolkata-minibus" ? 3.55 : 2.55;
@@ -361,21 +498,29 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
           audioEngine.playPassingWhoosh(obs.kind === "kolkata-minibus");
         }
 
-        if (latDist < safeHalfW && Math.abs(dzRel) < safeHalfL) {
-          crashReason =
-            obs.kind === "kolkata-minibus"
-              ? "Collided with a Blue-and-White Kolkata Mini-Bus"
-              : "Collided with a Yellow Hindustan Ambassador Taxi";
-          break;
+        if (s.invulnTimer <= 0 && latDist < safeHalfW && Math.abs(dzRel) < safeHalfL) {
+          if (s.armourLeft > 1) {
+            s.armourLeft -= 1;
+            s.invulnTimer = 1.6;
+            s.speed = GAME_CONSTANTS.BRAKE_SPEED;
+            s.cameraShake = 0.8;
+            audioEngine.playCrash();
+            pushAlert("Bullbar Armour Saved You!", "1 armour remaining", "warning");
+          } else {
+            crashReason =
+              obs.kind === "kolkata-minibus"
+                ? "Collided with a Blue-and-White Kolkata Mini-Bus"
+                : "Collided with a Yellow Hindustan Ambassador Taxi";
+            break;
+          }
         }
 
-        // Near-miss "Gap Squeeze" bonus when passing very close at high speed
         if (
           !obs.nearMissRewarded &&
           dzRel > safeHalfL &&
           dzRel < safeHalfL + 2.2 &&
-          latDist < safeHalfW + 0.82 &&
-          s.speed >= 21.5
+          latDist < safeHalfW + 0.85 &&
+          s.speed >= 21.0
         ) {
           obs.nearMissRewarded = true;
           s.nearMissCount += 1;
@@ -400,18 +545,27 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         if (dzRel < 0 && dzRel > -36 && !obs.resolved) {
           nearPolice = true;
         }
-        if (!obs.resolved && Math.abs(dzRel) < 1.15) {
+        if (s.invulnTimer <= 0 && !obs.resolved && Math.abs(dzRel) < 1.15) {
           const offsetFromGap = Math.abs(s.x - obs.gapX);
           if (offsetFromGap > obs.gapHalfWidth - 0.1) {
-            crashReason = "Crashed into Kolkata Traffic Police barricade";
-            break;
+            if (s.armourLeft > 1) {
+              s.armourLeft -= 1;
+              s.invulnTimer = 1.6;
+              obs.resolved = true;
+              s.cameraShake = 0.75;
+              audioEngine.playCrash();
+              pushAlert("Barricade Smashed!", "Armour absorbed the hit", "warning");
+            } else {
+              crashReason = "Crashed into Kolkata Traffic Police barricade";
+              break;
+            }
           }
         }
         if (!obs.resolved && dzRel > 0.65) {
           obs.resolved = true;
           const offsetFromGap = Math.abs(s.x - obs.gapX);
           const slowedDown = s.speed <= GAME_CONSTANTS.POLICE_SAFE_SPEED || input.brake;
-          const cleanWeave = offsetFromGap <= 0.48;
+          const cleanWeave = offsetFromGap <= 0.5 / diffCfg.gapStrictness;
 
           if (slowedDown) {
             s.fareInr += 50;
@@ -458,12 +612,17 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
           pushAlert("Pedestrian Bumped", "-\u20B980 penalty", "warning");
         }
       } else if (obs.kind === "tana-rickshaw") {
-        if (Math.abs(s.x - obs.x) < 0.92 && Math.abs(dzRel) < 1.75) {
+        if (s.invulnTimer <= 0 && Math.abs(s.x - obs.x) < 0.92 && Math.abs(dzRel) < 1.75) {
           crashReason = "Clipped a hand-pulled Tana Rickshaw";
           break;
         }
       } else if (obs.kind === "street-animal") {
-        if (!obs.scattered && Math.abs(s.x - obs.x) < 0.85 && Math.abs(dzRel) < 1.2) {
+        if (
+          s.invulnTimer <= 0 &&
+          !obs.scattered &&
+          Math.abs(s.x - obs.x) < 0.85 &&
+          Math.abs(dzRel) < 1.2
+        ) {
           crashReason =
             obs.variant === "cow"
               ? "Blocked by a Kolkata street cow (honk early with Space)"
@@ -473,18 +632,15 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       }
     }
 
-    // Despawn passed obstacles behind camera
     const beforeLen = obstaclesRef.current.length;
     obstaclesRef.current = obstaclesRef.current.filter((obs) => obs.z < s.z + 18);
     if (obstaclesRef.current.length !== beforeLen || poolChanged) {
       setRenderedObstacles([...obstaclesRef.current]);
     }
 
-    // Decay visual effects
     s.policeFlash = Math.max(0, s.policeFlash - delta * 1.15);
     s.cameraShake = Math.max(0, s.cameraShake - delta * 2.5);
 
-    // Update player visual ref
     playerVisualRef.current = {
       ...playerVisualRef.current,
       x: s.x,
@@ -493,31 +649,70 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       vx: s.vx,
       speed: s.speed,
       slopePitch,
-      isBoosting: input.accelerate && !input.brake,
+      isBoosting: wantsGas || usingNitro,
       isBraking: input.brake,
+      isDrifting: input.drift,
     };
 
-    // Spring-damped chase camera lagging slightly behind lane changes + boost FOV + road jolts
-    const targetFov = input.accelerate ? 64 : input.brake ? 52 : 57;
+    // Camera modes: Low / Normal / High / Roof + B Rear View
+    const camOffsets = {
+      low: { y: 1.95, z: 4.5, lookY: 1.05, fov: 62 },
+      normal: { y: 3.15, z: 5.65, lookY: 1.25, fov: 57 },
+      high: { y: 4.65, z: 7.4, lookY: 1.1, fov: 55 },
+      roof: { y: 1.78, z: -0.2, lookY: 1.25, fov: 68 },
+    }[settings.cameraMode];
+
+    const boostFovAdd = wantsGas || usingNitro ? 6 : input.brake ? -4 : 0;
     if (cam instanceof THREE.PerspectiveCamera) {
-      cam.fov = THREE.MathUtils.lerp(cam.fov, targetFov, Math.min(1, delta * 5.5));
+      cam.fov = THREE.MathUtils.lerp(
+        cam.fov,
+        camOffsets.fov + boostFovAdd,
+        Math.min(1, delta * 5.5)
+      );
       cam.updateProjectionMatrix();
     }
 
-    s.camX = THREE.MathUtils.lerp(s.camX, s.x * 0.65, Math.min(1, delta * 7.5));
-    s.camY = THREE.MathUtils.lerp(s.camY, s.y + 3.15, Math.min(1, delta * 8.0));
+    const followFactor = settings.cameraMode === "roof" ? 1.0 : 0.65;
+    s.camX = THREE.MathUtils.lerp(s.camX, s.x * followFactor, Math.min(1, delta * 9));
+    s.camY = THREE.MathUtils.lerp(s.camY, s.y + camOffsets.y, Math.min(1, delta * 8.5));
 
-    const roadJolt = Math.sin(elapsedSec * 23) * (s.speed / 35) * 0.015;
+    const roadJolt = Math.sin(elapsedSec * 23) * (s.speed / 35) * 0.014;
     const shakeX = (Math.random() - 0.5) * s.cameraShake * 0.45;
     const shakeY = (Math.random() - 0.5) * s.cameraShake * 0.35 + roadJolt;
-    cam.position.set(s.camX + shakeX, s.camY + shakeY, s.z + 5.65);
-    cam.lookAt(s.x * 0.45, s.y + 1.25, s.z - 10.5);
 
-    const buildSnapshot = (nextPhase: GamePhase, reason: string | null): HudSnapshot => {
+    if (input.rearView) {
+      cam.position.set(s.x * 0.7, s.y + 2.4, s.z - 5.2);
+      cam.lookAt(s.x, s.y + 1.1, s.z + 8);
+    } else {
+      cam.position.set(s.camX + shakeX, s.camY + shakeY, s.z + camOffsets.z);
+      cam.lookAt(s.x * (settings.cameraMode === "roof" ? 0.95 : 0.45), s.y + camOffsets.lookY, s.z - 11.5);
+    }
+
+    // Lap computation & Race Finish
+    const totalTrackMeters = trackSpec.lapLengthMeters * trackSpec.defaultLaps;
+    const currentLap = Math.min(
+      trackSpec.defaultLaps,
+      Math.floor(s.tripMeters / trackSpec.lapLengthMeters) + 1
+    );
+    const raceFinished = s.tripMeters >= totalTrackMeters;
+
+    const buildSnapshot = (
+      nextPhase: GamePhase,
+      reason: string | null,
+      finished: boolean
+    ): HudSnapshot => {
       const distKm = s.tripMeters / 1000;
       const fareRounded = Math.round(s.fareInr);
-      const nextBestFare = Math.max(bestFareInr, fareRounded);
-      const nextBestDist = Math.max(bestDistanceKm, distKm);
+      const coinsEarned = Math.round(
+        (fareRounded * 0.65 + (finished ? 180 : 0)) * diffCfg.rewardMultiplier
+      );
+      const stars = !finished
+        ? 0
+        : s.challanCount === 0 && s.nearMissCount >= 2
+          ? 3
+          : s.challanCount <= 1
+            ? 2
+            : 1;
 
       const now = performance.now();
       s.alerts = s.alerts.filter((a) => now - a.timestamp < 3200);
@@ -526,48 +721,72 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       return {
         phase: nextPhase,
         fareInr: fareRounded,
+        coinsEarned,
         distanceKm: distKm,
+        lap: currentLap,
+        totalLaps: trackSpec.defaultLaps,
+        lapTimeSec: s.elapsedRaceSec,
         speedKmh: Math.round(s.speed * GAME_CONSTANTS.SPEED_DISPLAY_FACTOR),
         speedLimitKmh: GAME_CONSTANTS.POLICE_SPEED_LIMIT_KMH,
+        nitroCharge: Math.round(s.nitroCharge),
+        nitroCollectedThisRun: s.nitroCollectedThisRun,
+        armourLeft: s.armourLeft,
+        maxArmour,
+        fps: s.currentFps,
         zone,
         routeStage,
-        zoneTransition: transition,
+        zoneTransition: bridgeFactor,
         zoneProgress,
         routeProgress,
-        isBoosting: input.accelerate && !input.brake,
+        isBoosting: wantsGas || usingNitro,
         isBraking: input.brake,
+        isDrifting: input.drift,
         crosswindForce: crosswind,
         hornStyleCount: s.hornStyleCount,
         nearMissCount: s.nearMissCount,
         challanCount: s.challanCount,
         nearPolice,
         policeFlash: s.policeFlash,
+        raceFinished: finished,
+        starsEarned: stars,
         crashReason: reason,
-        bestFareInr: nextBestFare,
-        bestDistanceKm: nextBestDist,
+        bestFareInr: Math.max(bestFareInr, fareRounded),
+        bestDistanceKm: Math.max(bestDistanceKm, distKm),
         policeMarkers: policeMarkers.slice(0, 2),
         alerts: [...s.alerts],
       };
     };
 
+    if (raceFinished) {
+      audioEngine.playCoinBurst();
+      onGameOver(buildSnapshot("gameover", null, true));
+      return;
+    }
+
     if (crashReason) {
       s.cameraShake = 0.95;
       audioEngine.playCrash();
-      onGameOver(buildSnapshot("gameover", crashReason));
+      onGameOver(buildSnapshot("gameover", crashReason, false));
       return;
     }
 
     s.hudSyncAccum += delta;
     if (s.hudSyncAccum >= 0.05) {
       s.hudSyncAccum = 0;
-      onHudUpdate(buildSnapshot("playing", null));
+      onHudUpdate(buildSnapshot("playing", null, false));
     }
   });
 
   return (
     <>
-      <KolkataEnvironment playerZRef={playerZRef} />
-      <PlayerAuto visualRef={playerVisualRef} />
+      <KolkataEnvironment
+        playerZRef={playerZRef}
+        phase={phase}
+        skyLighting={settings.skyLighting}
+        highDetail={settings.highDetail}
+        gridBaseZ={-trackSpec.startDistanceMeters}
+      />
+      <PlayerAuto visualRef={playerVisualRef} autoSpec={autoSpec} />
       <ObstaclePool obstacles={renderedObstacles} />
     </>
   );
@@ -575,7 +794,12 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
 
 interface KolkataGameSceneProps {
   phase: GamePhase;
-  startZone: ZoneId;
+  autoSpec: AutoSpec;
+  autoSwapNonce: number;
+  trackSpec: TrackSpec;
+  difficulty: DifficultyId;
+  upgrades: UpgradeLevels;
+  settings: GameSettings;
   runKey: number;
   bestFareInr: number;
   bestDistanceKm: number;
@@ -587,7 +811,12 @@ interface KolkataGameSceneProps {
 
 export const KolkataGameScene: React.FC<KolkataGameSceneProps> = ({
   phase,
-  startZone,
+  autoSpec,
+  autoSwapNonce,
+  trackSpec,
+  difficulty,
+  upgrades,
+  settings,
   runKey,
   bestFareInr,
   bestDistanceKm,
@@ -598,16 +827,21 @@ export const KolkataGameScene: React.FC<KolkataGameSceneProps> = ({
 }) => {
   return (
     <Canvas
-      shadows
-      dpr={[1, 2]}
-      camera={{ position: [0, 3.2, 5.7], fov: 57, near: 0.2, far: 280 }}
+      shadows={settings.highDetail}
+      dpr={settings.highDetail ? [1, 2] : [1, 1.25]}
+      camera={{ position: [-0.85, 2.0, -4.3], fov: 52, near: 0.2, far: 280 }}
       onCreated={() => onSceneReady()}
       className="block h-full w-full"
     >
       <InnerWorld
-        key={`${runKey}-${startZone}`}
+        key={`${runKey}-${trackSpec.id}`}
         phase={phase}
-        startZone={startZone}
+        autoSpec={autoSpec}
+        autoSwapNonce={autoSwapNonce}
+        trackSpec={trackSpec}
+        difficulty={difficulty}
+        upgrades={upgrades}
+        settings={settings}
         bestFareInr={bestFareInr}
         bestDistanceKm={bestDistanceKm}
         inputRef={inputRef}

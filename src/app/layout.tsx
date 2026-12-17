@@ -1,16 +1,28 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono, Noto_Serif_Bengali } from "next/font/google";
+import {
+  Chakra_Petch,
+  JetBrains_Mono,
+  Noto_Serif_Bengali,
+  Plus_Jakarta_Sans,
+} from "next/font/google";
 import "./globals.css";
 
-const inter = Inter({
+const chakraPetch = Chakra_Petch({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: ["600", "700"],
+  style: ["normal", "italic"],
+  variable: "--font-display",
+});
+
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-sans",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-mono",
 });
 
@@ -21,9 +33,9 @@ const notoSerifBengali = Noto_Serif_Bengali({
 });
 
 export const metadata: Metadata = {
-  title: "Kolkata Auto Rush",
+  title: "Kolkata Auto Rush — Kolkata Grand Prix",
   description:
-    "3D endless-runner through North Kolkata galis and Howrah Bridge in a classic green-and-yellow auto-rickshaw.",
+    "3D arcade auto-rickshaw racer across North Kolkata galis, Howrah Bridge, and Park Street.",
 };
 
 export default function RootLayout({
@@ -34,9 +46,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${jetbrainsMono.variable} ${notoSerifBengali.variable}`}
+      className={`${chakraPetch.variable} ${plusJakarta.variable} ${jetbrainsMono.variable} ${notoSerifBengali.variable}`}
     >
-      <body className="font-sans antialiased bg-zinc-950 text-zinc-50 overflow-hidden">
+      <body className="font-sans antialiased bg-[#070815] text-zinc-50 overflow-hidden">
         {children}
       </body>
     </html>

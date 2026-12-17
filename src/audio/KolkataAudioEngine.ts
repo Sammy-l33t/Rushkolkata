@@ -9,6 +9,8 @@ export class KolkataAudioEngine {
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
+  private musicVolumeRatio = 0.8;
+  private effectsVolumeRatio = 0.8;
 
   // Continuous 2-stroke / LPG auto engine nodes
   private engineOscMain: OscillatorNode | null = null;
@@ -55,11 +57,11 @@ export class KolkataAudioEngine {
       this.masterGain.connect(this.ctx.destination);
 
       this.sfxGain = this.ctx.createGain();
-      this.sfxGain.gain.value = 0.85;
+      this.sfxGain.gain.value = 0.95 * this.effectsVolumeRatio;
       this.sfxGain.connect(this.masterGain);
 
       this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = 0.36;
+      this.musicGain.gain.value = 0.44 * this.musicVolumeRatio;
       this.musicGain.connect(this.masterGain);
 
       this.noiseBuffer = this.createNoiseBuffer(this.ctx);
@@ -70,6 +72,28 @@ export class KolkataAudioEngine {
 
     if (this.ctx && this.ctx.state === "suspended") {
       void this.ctx.resume();
+    }
+  }
+
+  public setMusicVolume(percent: number): void {
+    this.musicVolumeRatio = Math.max(0, Math.min(1, percent / 100));
+    if (this.ctx && this.musicGain) {
+      this.musicGain.gain.setTargetAtTime(
+        0.44 * this.musicVolumeRatio,
+        this.ctx.currentTime,
+        0.04
+      );
+    }
+  }
+
+  public setEffectsVolume(percent: number): void {
+    this.effectsVolumeRatio = Math.max(0, Math.min(1, percent / 100));
+    if (this.ctx && this.sfxGain) {
+      this.sfxGain.gain.setTargetAtTime(
+        0.95 * this.effectsVolumeRatio,
+        this.ctx.currentTime,
+        0.04
+      );
     }
   }
 
@@ -210,10 +234,9 @@ export class KolkataAudioEngine {
     const now = this.ctx.currentTime;
     const clampedRatio = Math.max(0, Math.min(1.5, speedRatio));
     const targetVol = playing
-      ? isBraking
-        ? 0.085
-        : 0.12 + clampedRatio * 0.08 + (isBoosting ? 0.045 : 0)
-      : 0.03;
+      ? (isBraking ? 0.085 : 0.12 + clampedRatio * 0.08 + (isBoosting ? 0.045 : 0)) *
+        this.effectsVolumeRatio
+      : 0.012 * this.effectsVolumeRatio;
 
     const baseFreq = playing
       ? 46 + clampedRatio * 58 + (isBoosting ? 18 : 0) - (isBraking ? 12 : 0)
@@ -233,7 +256,10 @@ export class KolkataAudioEngine {
 
     // Tire brake screech when braking hard from speed
     if (this.screechGain && this.screechOsc) {
-      const screechLevel = playing && isBraking && clampedRatio > 0.32 ? 0.065 * clampedRatio : 0;
+      const screechLevel =
+        playing && isBraking && clampedRatio > 0.32
+          ? 0.065 * clampedRatio * this.effectsVolumeRatio
+          : 0;
       this.screechGain.gain.setTargetAtTime(screechLevel, now, 0.04);
       this.screechOsc.frequency.setTargetAtTime(1420 + clampedRatio * 220, now, 0.05);
     }
@@ -241,7 +267,7 @@ export class KolkataAudioEngine {
     // Subtle city / bridge wind ambience
     if (this.ambienceGain && this.ambienceFilter) {
       this.ambienceGain.gain.setTargetAtTime(
-        playing ? 0.04 + zoneBlend * 0.035 : 0.015,
+        (playing ? 0.04 + zoneBlend * 0.035 : 0.015) * this.effectsVolumeRatio,
         now,
         0.15
       );
@@ -644,6 +670,59 @@ export class KolkataAudioEngine {
       osc.start(t);
       osc.stop(t + 0.17);
     });
+  }
+
+  public playCoinBurst(): void {
+    this.init();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((freq, i) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const t = now + i * 0.045;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.18, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.23);
+    });
+  }
+
+  public playNitroBoost(): void {
+    this.init();
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.28);
+    gain.gain.setValueAtTime(0.2, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.35);
+
+    const hiss = this.ctx.createBufferSource();
+    hiss.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(2200, now);
+    bp.frequency.exponentialRampToValueAtTime(4800, now + 0.25);
+    const hGain = this.ctx.createGain();
+    hGain.gain.setValueAtTime(0.22, now);
+    hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    hiss.connect(bp);
+    bp.connect(hGain);
+    hGain.connect(this.sfxGain);
+    hiss.start(now);
+    hiss.stop(now + 0.34);
   }
 
   public playCrash(): void {

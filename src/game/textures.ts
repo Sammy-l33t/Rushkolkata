@@ -155,13 +155,14 @@ export function getWetAsphaltPBR(): PbrTextureSet {
 }
 
 /**
- * Yellow soft-top canopy canvas texture with stitched seams & "NO REFUSAL"
+ * Soft-top canopy canvas texture parameterized by livery color + stitched seams & "NO REFUSAL"
  */
-export function getAutoYellowCanopyTexture(): {
+export function getAutoYellowCanopyTexture(canopyColor = "#F4C01E"): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
 } {
-  const existingMap = textureCache.get("auto-yellow-canopy");
+  const key = `auto-canopy-${canopyColor}`;
+  const existingMap = textureCache.get(key);
   const existingBump = textureCache.get("auto-yellow-canopy-bump");
   if (existingMap && existingBump) {
     return { map: existingMap, bumpMap: existingBump };
@@ -177,22 +178,19 @@ export function getAutoYellowCanopyTexture(): {
   bumpCanvas.height = 512;
   const bCtx = bumpCanvas.getContext("2d")!;
 
-  // Rich Kolkata auto canopy mustard yellow
-  ctx.fillStyle = "#EAB308";
+  ctx.fillStyle = canopyColor;
   ctx.fillRect(0, 0, 512, 512);
 
   bCtx.fillStyle = "rgb(128,128,128)";
   bCtx.fillRect(0, 0, 512, 512);
 
-  // Subtle woven canvas fabric grain & road dust shading
   for (let y = 0; y < 512; y += 3) {
-    ctx.fillStyle = y % 6 === 0 ? "rgba(120, 75, 0, 0.05)" : "rgba(255, 245, 190, 0.05)";
+    ctx.fillStyle = y % 6 === 0 ? "rgba(0, 0, 0, 0.06)" : "rgba(255, 255, 255, 0.05)";
     ctx.fillRect(0, y, 512, 2);
     bCtx.fillStyle = y % 6 === 0 ? "rgb(118,118,118)" : "rgb(138,138,138)";
     bCtx.fillRect(0, y, 512, 2);
   }
 
-  // Soft fold/wrinkle highlights across canopy
   for (let i = 0; i < 8; i++) {
     const wy = 40 + i * 58;
     const grad = bCtx.createLinearGradient(0, wy - 12, 0, wy + 12);
@@ -201,41 +199,43 @@ export function getAutoYellowCanopyTexture(): {
     grad.addColorStop(1, "rgba(128,128,128,0)");
     bCtx.fillStyle = grad;
     bCtx.fillRect(0, wy - 12, 512, 24);
-
-    ctx.fillStyle = "rgba(146, 86, 10, 0.09)";
+    ctx.fillStyle = "rgba(0, 0, 0, 0.08)";
     ctx.fillRect(0, wy, 512, 3);
   }
 
-  // Stitched seam lines
-  ctx.strokeStyle = "#A16207";
+  const isDarkCanopy = canopyColor.toLowerCase() === "#18181b" || canopyColor.toLowerCase() === "#0f766e";
+  ctx.strokeStyle = isDarkCanopy ? "rgba(255,255,255,0.28)" : "rgba(0,0,0,0.28)";
   ctx.lineWidth = 3;
   ctx.setLineDash([8, 5]);
   ctx.strokeRect(24, 24, 464, 464);
   ctx.setLineDash([]);
 
-  // Bold "NO REFUSAL" stencil at bottom back skirt
-  ctx.fillStyle = "#18181B";
+  ctx.fillStyle = isDarkCanopy ? "#FFB830" : "#18181B";
   ctx.textAlign = "center";
   ctx.font = "bold 46px sans-serif";
   ctx.fillText("NO REFUSAL", 256, 444);
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  const bumpMap = existingBump ?? new THREE.CanvasTexture(bumpCanvas);
 
-  textureCache.set("auto-yellow-canopy", map);
+  textureCache.set(key, map);
   textureCache.set("auto-yellow-canopy-bump", bumpMap);
   return { map, bumpMap };
 }
 
 /**
- * Glossy green metal rear body panel with cooling louver vents + WB-04-E-1984 plate
+ * Glossy metal rear body panel with cooling louver vents + custom license plate
  */
-export function getAutoRearBodyTexture(): {
+export function getAutoRearBodyTexture(
+  bodyColor = "#15783E",
+  plateNumber = "WB-04-E-1984"
+): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
 } {
-  const existingMap = textureCache.get("auto-rear-body");
+  const key = `auto-rear-${bodyColor}-${plateNumber}`;
+  const existingMap = textureCache.get(key);
   const existingBump = textureCache.get("auto-rear-body-bump");
   if (existingMap && existingBump) {
     return { map: existingMap, bumpMap: existingBump };
@@ -251,25 +251,22 @@ export function getAutoRearBodyTexture(): {
   bumpCanvas.height = 384;
   const bCtx = bumpCanvas.getContext("2d")!;
 
-  // Glossy Kolkata auto green
-  ctx.fillStyle = "#15783E";
+  ctx.fillStyle = bodyColor;
   ctx.fillRect(0, 0, 512, 384);
 
   bCtx.fillStyle = "rgb(128,128,128)";
   bCtx.fillRect(0, 0, 512, 384);
 
-  // Subtle panel trim lines
-  ctx.strokeStyle = "#0D5229";
+  ctx.strokeStyle = "rgba(0,0,0,0.32)";
   ctx.lineWidth = 6;
   ctx.strokeRect(10, 10, 492, 364);
 
-  // Twin columns of stamped engine louver vents (matching reference image)
   for (let row = 0; row < 4; row++) {
     const vy = 42 + row * 36;
     [130, 276].forEach((vx) => {
-      ctx.fillStyle = "#0A3A1E";
+      ctx.fillStyle = "rgba(0,0,0,0.55)";
       ctx.fillRect(vx, vy, 106, 16);
-      ctx.fillStyle = "#22A055";
+      ctx.fillStyle = "rgba(255,255,255,0.22)";
       ctx.fillRect(vx, vy + 16, 106, 4);
 
       bCtx.fillStyle = "rgb(55,55,55)";
@@ -279,7 +276,6 @@ export function getAutoRearBodyTexture(): {
     });
   }
 
-  // Center emblem badge
   ctx.fillStyle = "#E4E4E7";
   ctx.fillRect(238, 208, 36, 22);
   ctx.fillStyle = "#18181B";
@@ -287,7 +283,10 @@ export function getAutoRearBodyTexture(): {
   ctx.textAlign = "center";
   ctx.fillText("RE", 256, 223);
 
-  // Yellow rear license plate WB-04-E-1984 (right side below tail light, matching reference)
+  const parts = plateNumber.split("-");
+  const topLine = parts.length >= 2 ? `${parts[0]}-${parts[1]}-` : plateNumber;
+  const botLine = parts.length >= 4 ? `${parts[2]}-${parts[3]}` : "";
+
   ctx.fillStyle = "#FACC15";
   ctx.fillRect(328, 278, 128, 66);
   ctx.strokeStyle = "#18181B";
@@ -296,10 +295,9 @@ export function getAutoRearBodyTexture(): {
 
   ctx.fillStyle = "#18181B";
   ctx.font = "bold 22px monospace";
-  ctx.fillText("WB-04-", 392, 306);
-  ctx.fillText("E-1984", 392, 332);
+  ctx.fillText(topLine, 392, 306);
+  ctx.fillText(botLine, 392, 332);
 
-  // Small CNG/LPG diamond hazard sticker on lower left
   ctx.save();
   ctx.translate(76, 304);
   ctx.rotate(Math.PI / 4);
@@ -312,11 +310,42 @@ export function getAutoRearBodyTexture(): {
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  const bumpMap = existingBump ?? new THREE.CanvasTexture(bumpCanvas);
 
-  textureCache.set("auto-rear-body", map);
+  textureCache.set(key, map);
   textureCache.set("auto-rear-body-bump", bumpMap);
   return { map, bumpMap };
+}
+
+/**
+ * Checkered Kolkata Grand Prix Starting Grid Line Texture
+ */
+export function getCheckeredGridTexture(): THREE.CanvasTexture {
+  const key = "checkered-start-grid";
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d")!;
+
+  const cols = 16;
+  const rows = 4;
+  const cw = canvas.width / cols;
+  const ch = canvas.height / rows;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      ctx.fillStyle = (r + c) % 2 === 0 ? "#FAFAFA" : "#111827";
+      ctx.fillRect(c * cw, r * ch, cw, ch);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  textureCache.set(key, tex);
+  return tex;
 }
 
 /**

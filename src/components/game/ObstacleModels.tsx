@@ -836,6 +836,44 @@ const TanaRickshawMesh: React.FC<{ entity: ObstacleEntity }> = ({ entity }) => {
   );
 };
 
+const NitroCanisterMesh: React.FC<{ entity: ObstacleEntity }> = ({ entity }) => {
+  const groupRef = useRef<THREE.Group>(null);
+
+  useFrame(({ clock }) => {
+    if (!groupRef.current) return;
+    groupRef.current.visible = !entity.collected;
+    const bob = Math.sin(clock.elapsedTime * 4.5 + entity.id) * 0.14;
+    groupRef.current.position.set(entity.x, entity.y + 0.72 + bob, entity.z);
+    groupRef.current.rotation.y = clock.elapsedTime * 2.8 + entity.id;
+    groupRef.current.rotation.z = 0.22;
+  });
+
+  return (
+    <group ref={groupRef}>
+      {/* Glowing Hooghly Electric Teal N2O Cylinder */}
+      <mesh>
+        <capsuleGeometry args={[0.2, 0.44, 8, 14]} />
+        <meshStandardMaterial
+          color="#00E5B4"
+          emissive="#00E5B4"
+          emissiveIntensity={2.6}
+          metalness={0.55}
+          roughness={0.2}
+        />
+      </mesh>
+      <mesh position={[0, 0.38, 0]}>
+        <cylinderGeometry args={[0.07, 0.09, 0.12, 10]} />
+        <meshStandardMaterial color="#E4E4E7" metalness={0.85} roughness={0.2} />
+      </mesh>
+      {/* Ground glow ring */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.68, 0]}>
+        <ringGeometry args={[0.28, 0.45, 16]} />
+        <meshBasicMaterial color="#00E5B4" transparent opacity={0.48} />
+      </mesh>
+    </group>
+  );
+};
+
 export const ObstaclePool: React.FC<{ obstacles: ObstacleEntity[] }> = ({
   obstacles,
 }) => {
@@ -857,6 +895,8 @@ export const ObstaclePool: React.FC<{ obstacles: ObstacleEntity[] }> = ({
             return <StreetAnimalMesh key={entity.id} entity={entity} />;
           case "tana-rickshaw":
             return <TanaRickshawMesh key={entity.id} entity={entity} />;
+          case "nitro-canister":
+            return <NitroCanisterMesh key={entity.id} entity={entity} />;
         }
       })}
     </group>

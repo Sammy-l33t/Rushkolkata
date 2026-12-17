@@ -9,26 +9,30 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 export interface ZoneSample {
   zone: ZoneId;
   routeStage: RouteStageId;
-  transition: number; // 0 = North Kolkata Gali, 1 = Howrah Bridge
+  transition: number; // 0 = gali, 1 = bridge, 2 = park-street
+  bridgeFactor: number; // 0..1 how strongly on Howrah Bridge
+  parkFactor: number; // 0..1 how strongly on Park Street
   zoneProgress: number; // 0..1 inside current zone
   routeProgress: number; // 0..1 across full route loop
   roadWidth: number;
-  elevation: number; // Y height of road deck (approach ramp -> bridge -> descent)
-  slopePitch: number; // radians pitch of road surface
+  elevation: number;
+  slopePitch: number;
 }
 
 /**
- * Computes smooth zone blend, route stage, road width, and approach-ramp elevation
- * at any forward distance in meters.
+ * Computes zone blend, route stage, road width, and approach-ramp elevation
+ * across North Kolkata Gali -> Howrah Bridge -> Park Street & Esplanade.
  */
 export function getZoneStateAtDistance(distanceMeters: number): ZoneSample {
   const {
     GALI_END_M,
     APPROACH_END_M,
     BRIDGE_END_M,
+    BRIDGE_DESCENT_END_M,
     ZONE_CYCLE_M,
     GALI_ROAD_WIDTH,
     BRIDGE_ROAD_WIDTH,
+    PARK_ROAD_WIDTH,
     BRIDGE_DECK_ELEVATION,
   } = GAME_CONSTANTS;
 
@@ -36,53 +40,65 @@ export function getZoneStateAtDistance(distanceMeters: number): ZoneSample {
   const cyclePos = d % ZONE_CYCLE_M;
   const routeProgress = cyclePos / ZONE_CYCLE_M;
 
-  let transition = 0;
+  let bridgeFactor = 0;
+  let parkFactor = 0;
   let elevation = 0;
   let slopePitch = 0;
   let routeStage: RouteStageId = "north-gali";
+  let zone: ZoneId = "north-gali";
   let zoneProgress = 0;
+  let roadWidth = GALI_ROAD_WIDTH;
 
   if (cyclePos < GALI_END_M) {
-    transition = 0;
-    elevation = 0;
+    zone = "north-gali";
     routeStage = "north-gali";
     zoneProgress = cyclePos / GALI_END_M;
+    roadWidth = GALI_ROAD_WIDTH;
   } else if (cyclePos < APPROACH_END_M) {
-    // Gentle upward Strand Road approach ramp onto Howrah Bridge
-    const t = smoothstep(GALI_END_M, APPROACH_END_M, cyclePos);
-    transition = t;
-    elevation = BRIDGE_DECK_ELEVATION * t;
     const rampLen = APPROACH_END_M - GALI_END_M;
     const u = (cyclePos - GALI_END_M) / rampLen;
-    const dStep = 6 * u * (1 - u);
-    slopePitch = Math.atan((BRIDGE_DECK_ELEVATION / rampLen) * dStep);
+    const t = smoothstep(0, 1, u);
+    bridgeFactor = t;
+    elevation = BRIDGE_DECK_ELEVATION * t;
+    slopePitch = Math.atan((BRIDGE_DECK_ELEVATION / rampLen) * 6 * u * (1 - u));
+    zone = t >= 0.5 ? "howrah-bridge" : "north-gali";
     routeStage = "strand-approach";
-    zoneProgress = (cyclePos - GALI_END_M) / rampLen;
+    zoneProgress = u;
+    roadWidth = GALI_ROAD_WIDTH + (BRIDGE_ROAD_WIDTH - GALI_ROAD_WIDTH) * t;
   } else if (cyclePos < BRIDGE_END_M) {
-    transition = 1;
+    bridgeFactor = 1;
     elevation = BRIDGE_DECK_ELEVATION;
+    zone = "howrah-bridge";
     routeStage = "howrah-bridge";
     zoneProgress = (cyclePos - APPROACH_END_M) / (BRIDGE_END_M - APPROACH_END_M);
-  } else {
-    // Gentle descent ramp into Howrah Station / Esplanade Loop
-    const t = smoothstep(BRIDGE_END_M, ZONE_CYCLE_M, cyclePos);
-    transition = 1 - t;
-    elevation = BRIDGE_DECK_ELEVATION * (1 - t);
-    const rampLen = ZONE_CYCLE_M - BRIDGE_END_M;
+    roadWidth = BRIDGE_ROAD_WIDTH;
+  } else if (cyclePos < BRIDGE_DESCENT_END_M) {
+    const rampLen = BRIDGE_DESCENT_END_M - BRIDGE_END_M;
     const u = (cyclePos - BRIDGE_END_M) / rampLen;
-    const dStep = 6 * u * (1 - u);
-    slopePitch = -Math.atan((BRIDGE_DECK_ELEVATION / rampLen) * dStep);
-    routeStage = "esplanade-loop";
+    const t = smoothstep(0, 1, u);
+    bridgeFactor = 1 - t;
+    parkFactor = t;
+    elevation = BRIDGE_DECK_ELEVATION * (1 - t);
+    slopePitch = -Math.atan((BRIDGE_DECK_ELEVATION / rampLen) * 6 * u * (1 - u));
+    zone = t >= 0.5 ? "park-street" : "howrah-bridge";
+    routeStage = t >= 0.5 ? "park-street" : "howrah-bridge";
     zoneProgress = u;
+    roadWidth = BRIDGE_ROAD_WIDTH + (PARK_ROAD_WIDTH - BRIDGE_ROAD_WIDTH) * t;
+  } else {
+    parkFactor = 1;
+    zone = "park-street";
+    routeStage = "park-street";
+    zoneProgress =
+      (cyclePos - BRIDGE_DESCENT_END_M) / (ZONE_CYCLE_M - BRIDGE_DESCENT_END_M);
+    roadWidth = PARK_ROAD_WIDTH;
   }
-
-  const zone: ZoneId = transition >= 0.5 ? "howrah-bridge" : "north-gali";
-  const roadWidth = GALI_ROAD_WIDTH + (BRIDGE_ROAD_WIDTH - GALI_ROAD_WIDTH) * transition;
 
   return {
     zone,
     routeStage,
-    transition,
+    transition: bridgeFactor,
+    bridgeFactor,
+    parkFactor,
     zoneProgress,
     routeProgress,
     roadWidth,
@@ -97,11 +113,11 @@ export function getZoneStateAtDistance(distanceMeters: number): ZoneSample {
 export function getCrosswindAt(
   distanceMeters: number,
   elapsedSec: number,
-  transition: number
+  bridgeFactor: number
 ): number {
-  if (transition < 0.25) return 0;
+  if (bridgeFactor < 0.25) return 0;
   const gust =
     Math.sin(elapsedSec * 0.9 + distanceMeters * 0.018) * 1.45 +
     Math.sin(elapsedSec * 2.35) * 0.65;
-  return gust * transition;
+  return gust * bridgeFactor;
 }

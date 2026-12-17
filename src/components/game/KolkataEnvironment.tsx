@@ -3,18 +3,26 @@
 import React, { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
+import { Environment, Lightformer } from "@react-three/drei";
 import { GAME_CONSTANTS } from "@/game/constants";
 import {
   getBridgeSteelPBR,
+  getCheckeredGridTexture,
   getHaloSpriteTexture,
   getShopSignTexture,
   getWallPlasterPBR,
   getWetAsphaltPBR,
 } from "@/game/textures";
 import { getZoneStateAtDistance } from "@/game/zones";
+import { GamePhase } from "@/types/game";
+import { RivalGridAuto } from "./PlayerAuto";
 
 interface KolkataEnvironmentProps {
   playerZRef: React.MutableRefObject<number>;
+  phase: GamePhase;
+  skyLighting: boolean;
+  highDetail: boolean;
+  gridBaseZ: number;
 }
 
 const SEG_LEN = GAME_CONSTANTS.SEGMENT_LENGTH;
@@ -28,12 +36,9 @@ function seededRand(seed: number): number {
   return x - Math.floor(x);
 }
 
-/**
- * Sagging overhead utility wires built with curved TubeGeometry splines
- */
 function buildSaggingWireGeometries(roadWidth: number) {
   const half = roadWidth * 0.5 + 0.5;
-  const curves = [0, 1, 2].map((idx) => {
+  return [0, 1, 2].map((idx) => {
     const zOff = (idx - 1) * 0.35;
     const sag = 0.38 + idx * 0.14;
     const h = 5.75 + idx * 0.25;
@@ -46,31 +51,25 @@ function buildSaggingWireGeometries(roadWidth: number) {
     ]);
     return new THREE.TubeGeometry(curve, 14, 0.018, 5, false);
   });
-  return curves;
 }
 
-/**
- * Instanced blue-and-white Kolkata municipal curb railings along a gali segment
- */
 const MunicipalRailings: React.FC<{ roadWidth: number }> = ({ roadWidth }) => {
   const postRef = useRef<THREE.InstancedMesh>(null);
   const barBlueRef = useRef<THREE.InstancedMesh>(null);
   const barWhiteRef = useRef<THREE.InstancedMesh>(null);
 
   const sideX = roadWidth * 0.5 + 0.22;
-  const postCount = 12; // 6 per side
+  const postCount = 12;
 
   useLayoutEffect(() => {
     const dummy = new THREE.Object3D();
     let idx = 0;
     ([-1, 1] as const).forEach((side) => {
       for (let i = 0; i < 6; i++) {
-        const z = -12.5 + i * 5;
-        dummy.position.set(side * sideX, 0.48, z);
+        dummy.position.set(side * sideX, 0.48, -12.5 + i * 5);
         dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
-        postRef.current?.setMatrixAt(idx, dummy.matrix);
-        idx++;
+        postRef.current?.setMatrixAt(idx++, dummy.matrix);
       }
     });
     if (postRef.current) postRef.current.instanceMatrix.needsUpdate = true;
@@ -79,7 +78,6 @@ const MunicipalRailings: React.FC<{ roadWidth: number }> = ({ roadWidth }) => {
       dummy.position.set(side * sideX, 0.78, 0);
       dummy.updateMatrix();
       barBlueRef.current?.setMatrixAt(sIdx, dummy.matrix);
-
       dummy.position.set(side * sideX, 0.46, 0);
       dummy.updateMatrix();
       barWhiteRef.current?.setMatrixAt(sIdx, dummy.matrix);
@@ -106,9 +104,6 @@ const MunicipalRailings: React.FC<{ roadWidth: number }> = ({ roadWidth }) => {
   );
 };
 
-/**
- * Ground-floor Mistir Dokan (Sweet Shop) with glowing glass counter
- */
 const MistirDokanBay: React.FC<{ side: -1 | 1 }> = ({ side }) => {
   const signTex = useMemo(() => getShopSignTexture("mistir"), []);
   const haloTex = useMemo(() => getHaloSpriteTexture(), []);
@@ -123,13 +118,8 @@ const MistirDokanBay: React.FC<{ side: -1 | 1 }> = ({ side }) => {
       </mesh>
       <mesh position={[0, 1.5, -0.35]}>
         <boxGeometry args={[4.2, 2.7, 0.6]} />
-        <meshStandardMaterial
-          color="#FFF7E2"
-          emissive="#FBBF24"
-          emissiveIntensity={0.55}
-        />
+        <meshStandardMaterial color="#FFF7E2" emissive="#FBBF24" emissiveIntensity={0.55} />
       </mesh>
-      {/* Glass display counter */}
       <mesh position={[0, 0.72, 0.34]}>
         <boxGeometry args={[3.5, 1.05, 0.72]} />
         <meshPhysicalMaterial
@@ -142,14 +132,9 @@ const MistirDokanBay: React.FC<{ side: -1 | 1 }> = ({ side }) => {
           clearcoat={0.8}
         />
       </mesh>
-      {/* Warm hanging bulb & halo */}
       <mesh position={[0, 2.55, 0.45]}>
         <sphereGeometry args={[0.1, 10, 10]} />
-        <meshStandardMaterial
-          color="#FFFBEB"
-          emissive="#FBBF24"
-          emissiveIntensity={3.2}
-        />
+        <meshStandardMaterial color="#FFFBEB" emissive="#FBBF24" emissiveIntensity={3.2} />
       </mesh>
       <sprite position={[0, 2.55, 0.5]} scale={[1.8, 1.8, 1]}>
         <spriteMaterial map={haloTex} transparent opacity={0.7} depthWrite={false} />
@@ -158,9 +143,6 @@ const MistirDokanBay: React.FC<{ side: -1 | 1 }> = ({ side }) => {
   );
 };
 
-/**
- * Ground-floor Cha Stall with kettle, stove, clay bhar cups, and warm hanging bulb
- */
 const ChayerDokanBay: React.FC<{ side: -1 | 1 }> = ({ side }) => {
   const signTex = useMemo(() => getShopSignTexture("chayer"), []);
   const haloTex = useMemo(() => getHaloSpriteTexture(), []);
@@ -179,33 +161,15 @@ const ChayerDokanBay: React.FC<{ side: -1 | 1 }> = ({ side }) => {
       </mesh>
       <mesh position={[-0.7, 1.07, 0.35]}>
         <cylinderGeometry args={[0.24, 0.28, 0.12, 12]} />
-        <meshStandardMaterial
-          color="#27272A"
-          emissive="#EA580C"
-          emissiveIntensity={1.8}
-        />
+        <meshStandardMaterial color="#27272A" emissive="#EA580C" emissiveIntensity={1.8} />
       </mesh>
       <mesh position={[-0.7, 1.28, 0.35]}>
         <cylinderGeometry args={[0.16, 0.22, 0.3, 12]} />
         <meshStandardMaterial color="#D4D4D8" metalness={0.85} roughness={0.22} />
       </mesh>
-      {[0.45, 0.85, 1.2].map((bx, i) => (
-        <group key={i} position={[bx, 1.12, 0.35]}>
-          {[0, 0.12, 0.24].map((by, j) => (
-            <mesh key={j} position={[0, by, 0]}>
-              <cylinderGeometry args={[0.085, 0.06, 0.12, 10]} />
-              <meshStandardMaterial color="#B4532A" roughness={0.88} />
-            </mesh>
-          ))}
-        </group>
-      ))}
       <mesh position={[0, 2.55, 0.5]}>
         <sphereGeometry args={[0.09, 10, 10]} />
-        <meshStandardMaterial
-          color="#FFFBEB"
-          emissive="#F59E0B"
-          emissiveIntensity={3.0}
-        />
+        <meshStandardMaterial color="#FFFBEB" emissive="#F59E0B" emissiveIntensity={3.0} />
       </mesh>
       <sprite position={[0, 2.55, 0.55]} scale={[1.6, 1.6, 1]}>
         <spriteMaterial map={haloTex} transparent opacity={0.65} depthWrite={false} />
@@ -236,28 +200,17 @@ const MudikhanaBay: React.FC<{ side: -1 | 1; wallAdIndex: number }> = ({
         <planeGeometry args={[2.6, 1.05]} />
         <meshStandardMaterial map={adTex} roughness={0.8} />
       </mesh>
-      {[-0.8, 0, 0.85].map((sx, i) => (
-        <mesh key={i} position={[sx, 0.42, 0.36]}>
-          <capsuleGeometry args={[0.3, 0.45, 6, 10]} />
-          <meshStandardMaterial
-            color={i === 1 ? "#A16207" : "#C29B61"}
-            roughness={0.95}
-          />
-        </mesh>
-      ))}
     </group>
   );
 };
 
-/**
- * Weathered North Kolkata Colonial Facade with Green Khorkhori Shutters & Wrought-Iron Balconies
- */
 const GaliBuilding: React.FC<{
   side: -1 | 1;
   xPos: number;
   zOffset: number;
   seed: number;
-}> = ({ side, xPos, zOffset, seed }) => {
+  highDetail: boolean;
+}> = ({ side, xPos, zOffset, seed, highDetail }) => {
   const tint = seed < 0.45 ? "brick" : seed < 0.8 ? "ochre" : "cream";
   const wallPbr = useMemo(() => getWallPlasterPBR(tint), [tint]);
   const height = 8.4 + Math.floor(seed * 3) * 2.2;
@@ -277,42 +230,35 @@ const GaliBuilding: React.FC<{
           roughness={0.88}
         />
       </mesh>
-
-      {/* Colonial Cornice Ledge */}
       <mesh position={[side === -1 ? 0.2 : -0.2, height + 0.16, 0]}>
         <boxGeometry args={[3.45, 0.34, 11.9]} />
         <meshStandardMaterial color="#7C4D33" roughness={0.88} />
       </mesh>
 
-      {/* Wrought-Iron Balcony on 1st Floor */}
-      <group position={[shutterOffset + (side === -1 ? 0.48 : -0.48), 4.55, 0]}>
-        <mesh>
-          <boxGeometry args={[1.05, 0.12, 7.6]} />
-          <meshStandardMaterial color="#52525B" roughness={0.85} />
-        </mesh>
-        {/* Wrought-iron top rail + vertical balusters */}
-        <mesh position={[side === -1 ? 0.48 : -0.48, 0.82, 0]}>
-          <boxGeometry args={[0.06, 0.06, 7.6]} />
-          <meshStandardMaterial color="#18181B" metalness={0.6} roughness={0.5} />
-        </mesh>
-        {[-3.4, -2.2, -1.0, 0.2, 1.4, 2.6, 3.4].map((bz, bi) => (
-          <mesh key={bi} position={[side === -1 ? 0.48 : -0.48, 0.44, bz]}>
-            <cylinderGeometry args={[0.022, 0.022, 0.78, 6]} />
+      {highDetail && (
+        <group position={[shutterOffset + (side === -1 ? 0.48 : -0.48), 4.55, 0]}>
+          <mesh>
+            <boxGeometry args={[1.05, 0.12, 7.6]} />
+            <meshStandardMaterial color="#52525B" roughness={0.85} />
+          </mesh>
+          <mesh position={[side === -1 ? 0.48 : -0.48, 0.82, 0]}>
+            <boxGeometry args={[0.06, 0.06, 7.6]} />
             <meshStandardMaterial color="#18181B" metalness={0.6} roughness={0.5} />
           </mesh>
-        ))}
-      </group>
+          {[-3.4, -2.0, -0.6, 0.8, 2.2, 3.4].map((bz, bi) => (
+            <mesh key={bi} position={[side === -1 ? 0.48 : -0.48, 0.44, bz]}>
+              <cylinderGeometry args={[0.022, 0.022, 0.78, 6]} />
+              <meshStandardMaterial color="#18181B" metalness={0.6} roughness={0.5} />
+            </mesh>
+          ))}
+        </group>
+      )}
 
-      {/* Green Louvered Khorkhori Shutters */}
       {[5.5, 7.8].map((wy, fi) =>
         wy < height - 0.8 ? (
           <group key={fi}>
             {[-3.1, 0, 3.1].map((wz, wi) => (
-              <group
-                key={wi}
-                position={[shutterOffset, wy, wz]}
-                rotation={[0, facing, 0]}
-              >
+              <group key={wi} position={[shutterOffset, wy, wz]} rotation={[0, facing, 0]}>
                 <mesh>
                   <boxGeometry args={[1.15, 1.55, 0.08]} />
                   <meshStandardMaterial color="#1E1B18" roughness={0.9} />
@@ -341,8 +287,74 @@ const GaliBuilding: React.FC<{
 };
 
 /**
- * Howrah Bridge Cantilever Steel Truss Span using InstancedMesh + Warm Overhead Lamps
+ * Zone 3 — Park Street & Esplanade Neon Avenue
  */
+const ParkStreetSegment: React.FC<{ roadWidth: number; segIndex: number }> = ({
+  roadWidth,
+  segIndex,
+}) => {
+  const half = roadWidth * 0.5 + 1.8;
+  const neonColor = segIndex % 2 === 0 ? "#FF2E93" : "#00E5B4";
+
+  return (
+    <group>
+      {/* Twin Embedded Calcutta Tram Tracks down the Avenue */}
+      {([-0.9, -0.35, 0.35, 0.9] as const).map((tx, i) => (
+        <mesh key={i} position={[tx, 0.015, 0]}>
+          <boxGeometry args={[0.06, 0.02, SEG_LEN]} />
+          <meshStandardMaterial color="#94A3B8" metalness={0.85} roughness={0.25} />
+        </mesh>
+      ))}
+
+      {/* Heritage Neon Street Arches */}
+      {[-9, 6].map((az, i) => (
+        <group key={i} position={[0, 0, az]}>
+          <mesh position={[-roadWidth * 0.5 - 0.35, 3.8, 0]}>
+            <cylinderGeometry args={[0.1, 0.13, 7.6, 10]} />
+            <meshStandardMaterial color="#1E1B4B" metalness={0.6} roughness={0.35} />
+          </mesh>
+          <mesh position={[roadWidth * 0.5 + 0.35, 3.8, 0]}>
+            <cylinderGeometry args={[0.1, 0.13, 7.6, 10]} />
+            <meshStandardMaterial color="#1E1B4B" metalness={0.6} roughness={0.35} />
+          </mesh>
+          {/* Neon overhead cross-arch */}
+          <mesh position={[0, 7.45, 0]}>
+            <boxGeometry args={[roadWidth + 0.8, 0.25, 0.25]} />
+            <meshStandardMaterial color="#1E1B4B" metalness={0.6} />
+          </mesh>
+          <mesh position={[0, 7.25, 0]}>
+            <boxGeometry args={[roadWidth * 0.72, 0.12, 0.14]} />
+            <meshStandardMaterial
+              color={neonColor}
+              emissive={neonColor}
+              emissiveIntensity={2.8}
+            />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Park Street Illuminated Colonial Mansions & Neon Cafes */}
+      {([-1, 1] as const).map((side) => (
+        <group key={side} position={[side * half, 0, 0]}>
+          <mesh position={[0, 5.5, 0]}>
+            <boxGeometry args={[2.8, 11, SEG_LEN - 2]} />
+            <meshStandardMaterial color="#1E1B3A" roughness={0.78} />
+          </mesh>
+          {/* Glowing magenta/gold storefront neon ribbons */}
+          <mesh position={[side * -1.43, 3.1, 0]}>
+            <boxGeometry args={[0.08, 0.55, 10]} />
+            <meshStandardMaterial
+              color={side === -1 ? "#FF2E93" : "#FFB830"}
+              emissive={side === -1 ? "#FF2E93" : "#FFB830"}
+              emissiveIntensity={2.4}
+            />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+};
+
 const HowrahBridgeSpan: React.FC<{ roadWidth: number; hasMainTower: boolean }> = ({
   roadWidth,
   hasMainTower,
@@ -358,8 +370,6 @@ const HowrahBridgeSpan: React.FC<{ roadWidth: number; hasMainTower: boolean }> =
 
   useLayoutEffect(() => {
     const dummy = new THREE.Object3D();
-
-    // 8 vertical truss posts (4 per side)
     let pIdx = 0;
     ([-1, 1] as const).forEach((side) => {
       [-11.25, -3.75, 3.75, 11.25].forEach((hz) => {
@@ -371,7 +381,6 @@ const HowrahBridgeSpan: React.FC<{ roadWidth: number; hasMainTower: boolean }> =
     });
     if (postInstRef.current) postInstRef.current.instanceMatrix.needsUpdate = true;
 
-    // 8 diagonal riveted cross-braces
     let dIdx = 0;
     ([-1, 1] as const).forEach((side) => {
       [-7.5, 0, 7.5, 15].forEach((hz, j) => {
@@ -383,7 +392,6 @@ const HowrahBridgeSpan: React.FC<{ roadWidth: number; hasMainTower: boolean }> =
     });
     if (diagInstRef.current) diagInstRef.current.instanceMatrix.needsUpdate = true;
 
-    // 16 pedestrian guardrail posts
     let rIdx = 0;
     ([-1, 1] as const).forEach((side) => {
       for (let i = 0; i < 8; i++) {
@@ -398,7 +406,6 @@ const HowrahBridgeSpan: React.FC<{ roadWidth: number; hasMainTower: boolean }> =
 
   return (
     <group>
-      {/* Instanced Vertical Truss Posts */}
       <instancedMesh ref={postInstRef} args={[undefined, undefined, 8]}>
         <boxGeometry args={[0.42, deckHeight, 0.42]} />
         <meshStandardMaterial
@@ -410,8 +417,6 @@ const HowrahBridgeSpan: React.FC<{ roadWidth: number; hasMainTower: boolean }> =
           roughness={0.38}
         />
       </instancedMesh>
-
-      {/* Instanced Diagonal Riveted Bracing */}
       <instancedMesh ref={diagInstRef} args={[undefined, undefined, 8]}>
         <boxGeometry args={[0.26, 12.2, 0.28]} />
         <meshStandardMaterial
@@ -422,30 +427,21 @@ const HowrahBridgeSpan: React.FC<{ roadWidth: number; hasMainTower: boolean }> =
           roughness={0.4}
         />
       </instancedMesh>
-
-      {/* Instanced Pedestrian Walkway Railings */}
       <instancedMesh ref={railInstRef} args={[undefined, undefined, 16]}>
         <cylinderGeometry args={[0.04, 0.04, 1.05, 8]} />
         <meshStandardMaterial color="#94A3B8" metalness={0.72} roughness={0.35} />
       </instancedMesh>
 
-      {/* Upper Chords & Pedestrian Walkways */}
       {([-1, 1] as const).map((side) => (
         <group key={side}>
           <mesh position={[side * sideX, deckHeight, 0]}>
             <boxGeometry args={[0.58, 0.62, SEG_LEN]} />
-            <meshStandardMaterial
-              map={steelPbr.map}
-              metalness={0.72}
-              roughness={0.36}
-            />
+            <meshStandardMaterial map={steelPbr.map} metalness={0.72} roughness={0.36} />
           </mesh>
-          {/* Pedestrian walkway slab */}
           <mesh position={[side * (roadWidth * 0.5 + 0.9), 0.16, 0]}>
             <boxGeometry args={[1.6, 0.32, SEG_LEN + 0.1]} />
             <meshStandardMaterial color="#525866" roughness={0.85} />
           </mesh>
-          {/* Pedestrian top horizontal handrail */}
           <mesh position={[side * (roadWidth * 0.5 + 0.35), 1.08, 0]}>
             <boxGeometry args={[0.08, 0.07, SEG_LEN]} />
             <meshStandardMaterial color="#CBD5E1" metalness={0.75} roughness={0.3} />
@@ -453,28 +449,12 @@ const HowrahBridgeSpan: React.FC<{ roadWidth: number; hasMainTower: boolean }> =
         </group>
       ))}
 
-      {/* Overhead Steel Cross-Beams + Glowing Amber Bridge Lamps */}
       {[-11.25, 3.75].map((gz, i) => (
         <group key={i} position={[0, deckHeight - 0.3, gz]}>
           <mesh>
             <boxGeometry args={[sideX * 2 + 0.6, 0.58, 0.55]} />
-            <meshStandardMaterial
-              map={steelPbr.map}
-              metalness={0.72}
-              roughness={0.36}
-            />
+            <meshStandardMaterial map={steelPbr.map} metalness={0.72} roughness={0.36} />
           </mesh>
-          {/* Cross-bracing struts */}
-          <mesh position={[0, -0.75, 0]} rotation={[0, 0, 0.13]}>
-            <boxGeometry args={[sideX * 1.4, 0.22, 0.24]} />
-            <meshStandardMaterial color="#64748B" metalness={0.7} roughness={0.4} />
-          </mesh>
-          <mesh position={[0, -0.75, 0]} rotation={[0, 0, -0.13]}>
-            <boxGeometry args={[sideX * 1.4, 0.22, 0.24]} />
-            <meshStandardMaterial color="#64748B" metalness={0.7} roughness={0.4} />
-          </mesh>
-
-          {/* Left & Right Glowing Amber Overhead Lamps + Halo Sprites */}
           {([-3.6, 3.6] as const).map((lx, li) => (
             <group key={li} position={[lx, -0.45, 0]}>
               <mesh>
@@ -486,38 +466,24 @@ const HowrahBridgeSpan: React.FC<{ roadWidth: number; hasMainTower: boolean }> =
                 />
               </mesh>
               <sprite scale={[3.4, 3.4, 1]}>
-                <spriteMaterial
-                  map={haloTex}
-                  transparent
-                  opacity={0.78}
-                  depthWrite={false}
-                />
+                <spriteMaterial map={haloTex} transparent opacity={0.78} depthWrite={false} />
               </sprite>
             </group>
           ))}
         </group>
       ))}
 
-      {/* Iconic Twin Cantilever Main Towers */}
       {hasMainTower && (
         <group>
           {([-1, 1] as const).map((side) => (
             <group key={side} position={[side * sideX, 0, 0]}>
               <mesh position={[0, 14.5, -1.9]} rotation={[0.14, 0, 0]}>
                 <boxGeometry args={[1.1, 29, 1.1]} />
-                <meshStandardMaterial
-                  map={steelPbr.map}
-                  metalness={0.74}
-                  roughness={0.34}
-                />
+                <meshStandardMaterial map={steelPbr.map} metalness={0.74} roughness={0.34} />
               </mesh>
               <mesh position={[0, 14.5, 1.9]} rotation={[-0.14, 0, 0]}>
                 <boxGeometry args={[1.1, 29, 1.1]} />
-                <meshStandardMaterial
-                  map={steelPbr.map}
-                  metalness={0.74}
-                  roughness={0.34}
-                />
+                <meshStandardMaterial map={steelPbr.map} metalness={0.74} roughness={0.34} />
               </mesh>
               <mesh position={[0, 28.2, 0]}>
                 <boxGeometry args={[1.45, 1.25, 2.3]} />
@@ -527,11 +493,7 @@ const HowrahBridgeSpan: React.FC<{ roadWidth: number; hasMainTower: boolean }> =
           ))}
           <mesh position={[0, 26.8, 0]}>
             <boxGeometry args={[sideX * 2 + 1.3, 1.2, 1.15]} />
-            <meshStandardMaterial
-              map={steelPbr.map}
-              metalness={0.74}
-              roughness={0.34}
-            />
+            <meshStandardMaterial map={steelPbr.map} metalness={0.74} roughness={0.34} />
           </mesh>
         </group>
       )}
@@ -539,13 +501,9 @@ const HowrahBridgeSpan: React.FC<{ roadWidth: number; hasMainTower: boolean }> =
   );
 };
 
-/**
- * Passing Hooghly Ferry Silhouette with Cabin Lights
- */
 const HooghlyFerry: React.FC<{ segIndex: number }> = ({ segIndex }) => {
   const ferryRef = useRef<THREE.Group>(null);
-  const side = -1; // Hooghly River vista on the left (matching reference image)
-  const baseX = side * (22 + (segIndex % 3) * 8);
+  const baseX = -(22 + (segIndex % 3) * 8);
 
   useFrame((state) => {
     if (!ferryRef.current) return;
@@ -565,22 +523,14 @@ const HooghlyFerry: React.FC<{ segIndex: number }> = ({ segIndex }) => {
         <boxGeometry args={[2.1, 1.0, 4.8]} />
         <meshStandardMaterial color="#E2E8F0" roughness={0.6} />
       </mesh>
-      {/* Glowing warm cabin windows */}
       <mesh position={[1.08, 1.15, -0.3]}>
         <planeGeometry args={[4.2, 0.35]} />
-        <meshStandardMaterial
-          color="#FEF08A"
-          emissive="#FBBF24"
-          emissiveIntensity={2.2}
-        />
+        <meshStandardMaterial color="#FEF08A" emissive="#FBBF24" emissiveIntensity={2.2} />
       </mesh>
     </group>
   );
 };
 
-/**
- * Distant Kolkata / Howrah Riverfront Skyline Silhouette with Glowing City Lights
- */
 const RiverfrontSkyline: React.FC<{ segIndex: number }> = ({ segIndex }) => {
   const seed = seededRand(segIndex * 7 + 5);
   return (
@@ -593,7 +543,6 @@ const RiverfrontSkyline: React.FC<{ segIndex: number }> = ({ segIndex }) => {
               <boxGeometry args={[5.5, h, 6.2]} />
               <meshStandardMaterial color="#181C26" roughness={0.9} />
             </mesh>
-            {/* Warm riverfront city lights */}
             <mesh position={[2.8, 0.2, 0]}>
               <planeGeometry args={[4.2, h * 0.55]} />
               <meshStandardMaterial
@@ -609,7 +558,10 @@ const RiverfrontSkyline: React.FC<{ segIndex: number }> = ({ segIndex }) => {
   );
 };
 
-const WorldSegment: React.FC<{ segIndex: number }> = ({ segIndex }) => {
+const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
+  segIndex,
+  highDetail,
+}) => {
   const asphaltPbr = useMemo(() => {
     if (typeof document === "undefined") return null;
     return getWetAsphaltPBR();
@@ -617,20 +569,19 @@ const WorldSegment: React.FC<{ segIndex: number }> = ({ segIndex }) => {
 
   const zPos = -segIndex * SEG_LEN;
   const distMeters = segIndex * SEG_LEN;
-  const { transition, roadWidth, elevation, slopePitch } =
+  const { bridgeFactor, parkFactor, roadWidth, elevation, slopePitch } =
     getZoneStateAtDistance(distMeters);
   const seedA = seededRand(segIndex * 3 + 1);
   const seedB = seededRand(segIndex * 3 + 2);
-  const isBridgeDominant = transition > 0.45;
+  const isBridgeDominant = bridgeFactor > 0.45;
+  const isParkDominant = !isBridgeDominant && parkFactor > 0.45;
   const buildingOffsetX = roadWidth * 0.5 + 2.3;
 
   const wireGeos = useMemo(() => buildSaggingWireGeometries(roadWidth), [roadWidth]);
 
   return (
     <group position={[0, elevation, zPos]}>
-      {/* Sloped Road Deck Container for Approach Ramp & Bridge */}
       <group rotation={[slopePitch, 0, 0]}>
-        {/* Wet PBR Asphalt Road Deck */}
         <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
           <planeGeometry args={[roadWidth, SEG_LEN + 0.6]} />
           <meshStandardMaterial
@@ -638,13 +589,12 @@ const WorldSegment: React.FC<{ segIndex: number }> = ({ segIndex }) => {
             roughnessMap={asphaltPbr?.roughnessMap}
             bumpMap={asphaltPbr?.bumpMap}
             bumpScale={0.015}
-            color={isBridgeDominant ? "#3E434B" : "#2D2F34"}
+            color={isBridgeDominant ? "#3E434B" : isParkDominant ? "#252638" : "#2D2F34"}
             roughness={0.85}
             metalness={0.14}
           />
         </mesh>
 
-        {/* Sidewalk Curbs */}
         <mesh position={[-(roadWidth * 0.5 + 0.45), 0.09, 0]}>
           <boxGeometry args={[0.9, 0.18, SEG_LEN + 0.4]} />
           <meshStandardMaterial
@@ -660,10 +610,9 @@ const WorldSegment: React.FC<{ segIndex: number }> = ({ segIndex }) => {
           />
         </mesh>
 
-        {/* Painted Lane Markings */}
         {[-9, 0, 9].map((dz, idx) => (
           <group key={idx} position={[0, 0.016, dz]}>
-            {isBridgeDominant ? (
+            {isBridgeDominant || isParkDominant ? (
               <>
                 <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-roadWidth * 0.25, 0, 0]}>
                   <planeGeometry args={[0.14, 3.8]} />
@@ -671,7 +620,7 @@ const WorldSegment: React.FC<{ segIndex: number }> = ({ segIndex }) => {
                 </mesh>
                 <mesh rotation={[-Math.PI / 2, 0, 0]}>
                   <planeGeometry args={[0.16, 3.8]} />
-                  <meshBasicMaterial color="#FACC15" />
+                  <meshBasicMaterial color={isParkDominant ? "#00E5B4" : "#FACC15"} />
                 </mesh>
                 <mesh rotation={[-Math.PI / 2, 0, 0]} position={[roadWidth * 0.25, 0, 0]}>
                   <planeGeometry args={[0.14, 3.8]} />
@@ -687,16 +636,38 @@ const WorldSegment: React.FC<{ segIndex: number }> = ({ segIndex }) => {
           </group>
         ))}
 
-        {/* Zone 1: North Kolkata Gali */}
-        {!isBridgeDominant && (
+        {!isBridgeDominant && !isParkDominant && (
           <group>
             <MunicipalRailings roadWidth={roadWidth} />
-            <GaliBuilding side={-1} xPos={-buildingOffsetX} zOffset={-7.5} seed={seedA} />
-            <GaliBuilding side={-1} xPos={-buildingOffsetX} zOffset={7.5} seed={seedB} />
-            <GaliBuilding side={1} xPos={buildingOffsetX} zOffset={-7.5} seed={seedB} />
-            <GaliBuilding side={1} xPos={buildingOffsetX} zOffset={7.5} seed={seedA} />
+            <GaliBuilding
+              side={-1}
+              xPos={-buildingOffsetX}
+              zOffset={-7.5}
+              seed={seedA}
+              highDetail={highDetail}
+            />
+            <GaliBuilding
+              side={-1}
+              xPos={-buildingOffsetX}
+              zOffset={7.5}
+              seed={seedB}
+              highDetail={highDetail}
+            />
+            <GaliBuilding
+              side={1}
+              xPos={buildingOffsetX}
+              zOffset={-7.5}
+              seed={seedB}
+              highDetail={highDetail}
+            />
+            <GaliBuilding
+              side={1}
+              xPos={buildingOffsetX}
+              zOffset={7.5}
+              seed={seedA}
+              highDetail={highDetail}
+            />
 
-            {/* Utility Poles & Curved TubeGeometry Overhead Electric Wires */}
             {[-9, 6].map((pz, i) => (
               <group key={i} position={[0, 0, pz]}>
                 <mesh position={[-(roadWidth * 0.5 + 0.38), 3.3, 0]}>
@@ -717,16 +688,13 @@ const WorldSegment: React.FC<{ segIndex: number }> = ({ segIndex }) => {
           </group>
         )}
 
-        {/* Zone 2: Howrah Bridge Steel Span */}
         {isBridgeDominant && (
-          <HowrahBridgeSpan
-            roadWidth={roadWidth}
-            hasMainTower={segIndex % 3 === 0}
-          />
+          <HowrahBridgeSpan roadWidth={roadWidth} hasMainTower={segIndex % 3 === 0} />
         )}
+
+        {isParkDominant && <ParkStreetSegment roadWidth={roadWidth} segIndex={segIndex} />}
       </group>
 
-      {/* Hooghly River, Riverfront Lights & Ferries Below Bridge */}
       {isBridgeDominant && (
         <group>
           <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-12, -8.4, 0]}>
@@ -738,7 +706,7 @@ const WorldSegment: React.FC<{ segIndex: number }> = ({ segIndex }) => {
               clearcoat={0.85}
             />
           </mesh>
-          <RiverfrontSkyline segIndex={segIndex} />
+          {highDetail && <RiverfrontSkyline segIndex={segIndex} />}
           {segIndex % 2 === 0 && <HooghlyFerry segIndex={segIndex} />}
         </group>
       )}
@@ -746,8 +714,38 @@ const WorldSegment: React.FC<{ segIndex: number }> = ({ segIndex }) => {
   );
 };
 
+/**
+ * Live 3D Checkered Starting Grid + Colorful Rival Autos behind player auto on Home screen
+ */
+const StartingGridShowcase: React.FC<{ baseZ: number }> = ({ baseZ }) => {
+  const gridTex = useMemo(
+    () => (typeof document === "undefined" ? null : getCheckeredGridTexture()),
+    []
+  );
+  const dist = Math.max(0, -baseZ);
+  const { elevation, slopePitch, roadWidth } = getZoneStateAtDistance(dist);
+
+  return (
+    <group position={[0, elevation, baseZ]} rotation={[slopePitch, 0, 0]}>
+      {gridTex && (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, -1.6]}>
+          <planeGeometry args={[roadWidth * 0.92, 2.1]} />
+          <meshBasicMaterial map={gridTex} />
+        </mesh>
+      )}
+      <RivalGridAuto autoId="park-street-rani" position={[-2.1, 0, 3.6]} />
+      <RivalGridAuto autoId="howrah-express" position={[2.2, 0, 4.1]} />
+      <RivalGridAuto autoId="shyambazar-shakti" position={[-0.2, 0, 7.2]} />
+    </group>
+  );
+};
+
 export const KolkataEnvironment: React.FC<KolkataEnvironmentProps> = ({
   playerZRef,
+  phase,
+  skyLighting,
+  highDetail,
+  gridBaseZ,
 }) => {
   const [baseSeg, setBaseSeg] = React.useState(0);
   const sunRef = useRef<THREE.DirectionalLight>(null);
@@ -759,25 +757,30 @@ export const KolkataEnvironment: React.FC<KolkataEnvironmentProps> = ({
       setBaseSeg(currentSeg);
     }
 
-    const { transition, elevation } = getZoneStateAtDistance(dist);
+    const { bridgeFactor, parkFactor, elevation } = getZoneStateAtDistance(dist);
 
-    // Smooth atmospheric blend: Golden-hour Gali -> Dusk Twilight Howrah Bridge
     const galiSky = new THREE.Color("#D89A5B");
     const bridgeSky = new THREE.Color("#2D3652");
-    const skyColor = galiSky.lerp(bridgeSky, transition);
+    const parkSky = new THREE.Color("#171333");
+
+    const skyColor = galiSky
+      .clone()
+      .lerp(bridgeSky, bridgeFactor)
+      .lerp(parkSky, parkFactor);
 
     scene.background = skyColor;
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.copy(skyColor);
-      scene.fog.density = 0.0082 - transition * 0.0018;
+      scene.fog.density = 0.008 - bridgeFactor * 0.0015;
     }
 
     if (sunRef.current) {
       sunRef.current.position.set(20, elevation + 28, playerZRef.current - 16);
       sunRef.current.color
         .set("#FFD08A")
-        .lerp(new THREE.Color("#A5B4FC"), transition * 0.72);
-      sunRef.current.intensity = 1.65 - transition * 0.55;
+        .lerp(new THREE.Color("#A5B4FC"), bridgeFactor * 0.72)
+        .lerp(new THREE.Color("#F472B6"), parkFactor * 0.55);
+      sunRef.current.intensity = 1.65 - (bridgeFactor + parkFactor) * 0.45;
     }
   });
 
@@ -788,13 +791,38 @@ export const KolkataEnvironment: React.FC<KolkataEnvironmentProps> = ({
 
   return (
     <>
-      <ambientLight intensity={0.68} color="#FFE9CC" />
+      {skyLighting && (
+        <Environment resolution={128}>
+          <Lightformer
+            form="rect"
+            intensity={2.2}
+            color="#FFB830"
+            position={[0, 10, -10]}
+            scale={[20, 6, 1]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={1.5}
+            color="#00E5B4"
+            position={[-14, 4, 0]}
+            scale={[10, 4, 1]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={1.4}
+            color="#FF2E93"
+            position={[14, 4, 0]}
+            scale={[10, 4, 1]}
+          />
+        </Environment>
+      )}
+      <ambientLight intensity={0.7} color="#FFE9CC" />
       <directionalLight
         ref={sunRef}
         position={[20, 28, -16]}
         intensity={1.6}
         color="#FFD08A"
-        castShadow
+        castShadow={highDetail}
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
       />
@@ -803,8 +831,9 @@ export const KolkataEnvironment: React.FC<KolkataEnvironmentProps> = ({
 
       <group>
         {segmentIndices.map((idx) => (
-          <WorldSegment key={idx} segIndex={idx} />
+          <WorldSegment key={idx} segIndex={idx} highDetail={highDetail} />
         ))}
+        {phase === "menu" && <StartingGridShowcase baseZ={gridBaseZ} />}
       </group>
     </>
   );
