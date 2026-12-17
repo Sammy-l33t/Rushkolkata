@@ -6,10 +6,15 @@ import { useFrame } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { GAME_CONSTANTS } from "@/game/constants";
 import {
+  getBillboardTexture,
   getBridgeSteelPBR,
   getCheckeredGridTexture,
+  getChevronSignTexture,
+  getCityTowerTexture,
   getHaloSpriteTexture,
   getShopSignTexture,
+  getSidewalkTileTexture,
+  getStripedCurbTexture,
   getWallPlasterPBR,
   getWetAsphaltPBR,
 } from "@/game/textures";
@@ -558,6 +563,161 @@ const RiverfrontSkyline: React.FC<{ segIndex: number }> = ({ segIndex }) => {
   );
 };
 
+/**
+ * Lush rounded street tree (matching reference screenshot)
+ */
+const LushTree: React.FC<{ position: [number, number, number]; scale?: number }> = ({
+  position,
+  scale = 1,
+}) => (
+  <group position={position} scale={scale}>
+    <mesh position={[0, 1.35, 0]} castShadow>
+      <cylinderGeometry args={[0.14, 0.22, 2.7, 8]} />
+      <meshStandardMaterial color="#6B4423" roughness={0.92} />
+    </mesh>
+    <mesh position={[0, 3.3, 0]} castShadow>
+      <sphereGeometry args={[1.15, 14, 12]} />
+      <meshStandardMaterial color="#4D7C0F" roughness={0.85} />
+    </mesh>
+    <mesh position={[-0.65, 2.85, 0.35]} castShadow>
+      <sphereGeometry args={[0.78, 12, 10]} />
+      <meshStandardMaterial color="#65A30D" roughness={0.85} />
+    </mesh>
+    <mesh position={[0.62, 2.95, -0.3]} castShadow>
+      <sphereGeometry args={[0.82, 12, 10]} />
+      <meshStandardMaterial color="#3F6212" roughness={0.85} />
+    </mesh>
+  </group>
+);
+
+/**
+ * Overhead Concrete Flyover / Metro Viaduct & Pink Chevron Barriers + Billboard
+ */
+const CityFlyoverAndProps: React.FC<{
+  roadWidth: number;
+  segIndex: number;
+  hasFlyover: boolean;
+  hasBillboard: boolean;
+}> = ({ roadWidth, segIndex, hasFlyover, hasBillboard }) => {
+  const chevronTex = useMemo(() => getChevronSignTexture(), []);
+  const billboardTex = useMemo(() => getBillboardTexture(), []);
+  const towerSand = useMemo(() => getCityTowerTexture("sand"), []);
+  const towerWarm = useMemo(() => getCityTowerTexture("warm"), []);
+  const towerSlate = useMemo(() => getCityTowerTexture("slate"), []);
+  const half = roadWidth * 0.5;
+
+  return (
+    <group>
+      {/* Lush trees & streetlamp posts along tiled sidewalks */}
+      {[-10, 5].map((tz, i) => (
+        <group key={i}>
+          <LushTree position={[-(half + 1.6), 0, tz]} scale={0.95 + (i % 2) * 0.15} />
+          <LushTree position={[half + 1.6, 0, tz + 3]} scale={0.9 + (i % 2) * 0.2} />
+          {/* Dark streetlamp pole with warm arm light */}
+          <group position={[-(half + 0.8), 0, tz + 4]}>
+            <mesh position={[0, 3.1, 0]}>
+              <cylinderGeometry args={[0.07, 0.09, 6.2, 8]} />
+              <meshStandardMaterial color="#18181B" metalness={0.5} />
+            </mesh>
+            <mesh position={[0.75, 6.1, 0]} rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[0.05, 0.05, 1.5, 8]} />
+              <meshStandardMaterial color="#18181B" />
+            </mesh>
+            <mesh position={[1.35, 6.02, 0]}>
+              <boxGeometry args={[0.38, 0.08, 0.22]} />
+              <meshStandardMaterial
+                color="#FFFBEB"
+                emissive="#FDE68A"
+                emissiveIntensity={3.0}
+              />
+            </mesh>
+          </group>
+        </group>
+      ))}
+
+      {/* Pink/magenta reflective chevron signs along shoulder */}
+      {[-12, -7.5, -3, 1.5, 6, 10.5].map((cz, i) => (
+        <group key={i} position={[half + 0.55, 0, cz]}>
+          <mesh position={[0, 0.38, 0]}>
+            <cylinderGeometry args={[0.04, 0.04, 0.76, 6]} />
+            <meshStandardMaterial color="#27272A" />
+          </mesh>
+          <mesh position={[0, 0.72, 0]}>
+            <boxGeometry args={[0.62, 0.44, 0.06]} />
+            <meshStandardMaterial
+              map={chevronTex}
+              emissive="#EC4899"
+              emissiveMap={chevronTex}
+              emissiveIntensity={0.45}
+            />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Glowing "AUTO RUSH" Highway Billboard */}
+      {hasBillboard && (
+        <group position={[half + 2.8, 0, -4]}>
+          <mesh position={[0, 2.4, 0]}>
+            <cylinderGeometry args={[0.16, 0.2, 4.8, 10]} />
+            <meshStandardMaterial color="#3F3F46" metalness={0.6} />
+          </mesh>
+          <mesh position={[0, 4.9, 0]}>
+            <boxGeometry args={[5.4, 2.7, 0.22]} />
+            <meshStandardMaterial
+              map={billboardTex}
+              emissive="#FF8A3D"
+              emissiveMap={billboardTex}
+              emissiveIntensity={0.35}
+              roughness={0.4}
+            />
+          </mesh>
+        </group>
+      )}
+
+      {/* Concrete Overhead Flyover / Metro Viaduct */}
+      {hasFlyover && (
+        <group position={[0, 7.2, 0]}>
+          <mesh rotation={[0, 0.12, 0]}>
+            <boxGeometry args={[roadWidth + 46, 1.35, 4.4]} />
+            <meshStandardMaterial color="#9E8B76" roughness={0.85} />
+          </mesh>
+          <mesh position={[0, 0.85, 2.15]} rotation={[0, 0.12, 0]}>
+            <boxGeometry args={[roadWidth + 46, 0.55, 0.28]} />
+            <meshStandardMaterial color="#B5A48E" roughness={0.82} />
+          </mesh>
+          {/* Tapered Concrete Viaduct Piers */}
+          {[-(half + 4.8), half + 4.8].map((px, pi) => (
+            <mesh key={pi} position={[px, -3.7, 0]}>
+              <cylinderGeometry args={[0.72, 0.92, 7.4, 12]} />
+              <meshStandardMaterial color="#8E7C68" roughness={0.88} />
+            </mesh>
+          ))}
+        </group>
+      )}
+
+      {/* Distant Sunlit City Apartment & Office Towers */}
+      {([-1, 1] as const).map((side) => {
+        const h1 = 16 + ((segIndex * 3) % 4) * 5;
+        const h2 = 13 + ((segIndex * 5) % 4) * 4.5;
+        const tex1 = segIndex % 2 === 0 ? towerSand : towerWarm;
+        const tex2 = segIndex % 3 === 0 ? towerSlate : towerSand;
+        return (
+          <group key={side} position={[side * (half + 18), 0, 0]}>
+            <mesh position={[0, h1 * 0.5, -7]}>
+              <boxGeometry args={[9, h1, 10]} />
+              <meshStandardMaterial map={tex1} roughness={0.82} />
+            </mesh>
+            <mesh position={[side * 5, h2 * 0.5, 6]}>
+              <boxGeometry args={[8.5, h2, 9]} />
+              <meshStandardMaterial map={tex2} roughness={0.82} />
+            </mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+};
+
 const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
   segIndex,
   highDetail,
@@ -565,6 +725,14 @@ const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
   const asphaltPbr = useMemo(() => {
     if (typeof document === "undefined") return null;
     return getWetAsphaltPBR();
+  }, []);
+  const curbTex = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    return getStripedCurbTexture();
+  }, []);
+  const sidewalkTex = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    return getSidewalkTileTexture();
   }, []);
 
   const zPos = -segIndex * SEG_LEN;
@@ -595,20 +763,27 @@ const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
           />
         </mesh>
 
-        <mesh position={[-(roadWidth * 0.5 + 0.45), 0.09, 0]}>
-          <boxGeometry args={[0.9, 0.18, SEG_LEN + 0.4]} />
-          <meshStandardMaterial
-            color={isBridgeDominant ? "#64748B" : "#78716C"}
-            roughness={0.88}
-          />
+        {/* Black-and-Yellow Striped Curbs + Paved Sidewalks */}
+        <mesh position={[-(roadWidth * 0.5 + 0.18), 0.12, 0]}>
+          <boxGeometry args={[0.36, 0.24, SEG_LEN + 0.4]} />
+          <meshStandardMaterial map={curbTex} roughness={0.6} />
         </mesh>
-        <mesh position={[roadWidth * 0.5 + 0.45, 0.09, 0]}>
-          <boxGeometry args={[0.9, 0.18, SEG_LEN + 0.4]} />
-          <meshStandardMaterial
-            color={isBridgeDominant ? "#64748B" : "#78716C"}
-            roughness={0.88}
-          />
+        <mesh position={[roadWidth * 0.5 + 0.18, 0.12, 0]}>
+          <boxGeometry args={[0.36, 0.24, SEG_LEN + 0.4]} />
+          <meshStandardMaterial map={curbTex} roughness={0.6} />
         </mesh>
+        {!isBridgeDominant && (
+          <>
+            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-(roadWidth * 0.5 + 2.2), 0.18, 0]}>
+              <planeGeometry args={[3.7, SEG_LEN + 0.4]} />
+              <meshStandardMaterial map={sidewalkTex} roughness={0.85} />
+            </mesh>
+            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[roadWidth * 0.5 + 2.2, 0.18, 0]}>
+              <planeGeometry args={[3.7, SEG_LEN + 0.4]} />
+              <meshStandardMaterial map={sidewalkTex} roughness={0.85} />
+            </mesh>
+          </>
+        )}
 
         {[-9, 0, 9].map((dz, idx) => (
           <group key={idx} position={[0, 0.016, dz]}>
@@ -639,32 +814,26 @@ const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
         {!isBridgeDominant && !isParkDominant && (
           <group>
             <MunicipalRailings roadWidth={roadWidth} />
+            {highDetail && (
+              <CityFlyoverAndProps
+                roadWidth={roadWidth}
+                segIndex={segIndex}
+                hasFlyover={segIndex % 4 === 2}
+                hasBillboard={segIndex % 3 === 1}
+              />
+            )}
             <GaliBuilding
               side={-1}
-              xPos={-buildingOffsetX}
+              xPos={-(buildingOffsetX + 2.4)}
               zOffset={-7.5}
               seed={seedA}
               highDetail={highDetail}
             />
             <GaliBuilding
-              side={-1}
-              xPos={-buildingOffsetX}
+              side={1}
+              xPos={buildingOffsetX + 2.4}
               zOffset={7.5}
               seed={seedB}
-              highDetail={highDetail}
-            />
-            <GaliBuilding
-              side={1}
-              xPos={buildingOffsetX}
-              zOffset={-7.5}
-              seed={seedB}
-              highDetail={highDetail}
-            />
-            <GaliBuilding
-              side={1}
-              xPos={buildingOffsetX}
-              zOffset={7.5}
-              seed={seedA}
               highDetail={highDetail}
             />
 
@@ -692,7 +861,19 @@ const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
           <HowrahBridgeSpan roadWidth={roadWidth} hasMainTower={segIndex % 3 === 0} />
         )}
 
-        {isParkDominant && <ParkStreetSegment roadWidth={roadWidth} segIndex={segIndex} />}
+        {isParkDominant && (
+          <>
+            <ParkStreetSegment roadWidth={roadWidth} segIndex={segIndex} />
+            {highDetail && (
+              <CityFlyoverAndProps
+                roadWidth={roadWidth}
+                segIndex={segIndex}
+                hasFlyover={segIndex % 4 === 2}
+                hasBillboard={segIndex % 3 === 1}
+              />
+            )}
+          </>
+        )}
       </group>
 
       {isBridgeDominant && (
@@ -759,9 +940,9 @@ export const KolkataEnvironment: React.FC<KolkataEnvironmentProps> = ({
 
     const { bridgeFactor, parkFactor, elevation } = getZoneStateAtDistance(dist);
 
-    const galiSky = new THREE.Color("#D89A5B");
-    const bridgeSky = new THREE.Color("#2D3652");
-    const parkSky = new THREE.Color("#171333");
+    const galiSky = new THREE.Color("#88A7CC");
+    const bridgeSky = new THREE.Color("#6D88AD");
+    const parkSky = new THREE.Color("#323B60");
 
     const skyColor = galiSky
       .clone()
@@ -770,17 +951,17 @@ export const KolkataEnvironment: React.FC<KolkataEnvironmentProps> = ({
 
     scene.background = skyColor;
     if (scene.fog instanceof THREE.FogExp2) {
-      scene.fog.color.copy(skyColor);
-      scene.fog.density = 0.008 - bridgeFactor * 0.0015;
+      scene.fog.color.copy(skyColor.clone().lerp(new THREE.Color("#DDD0BE"), 0.52));
+      scene.fog.density = 0.0058 - bridgeFactor * 0.0012;
     }
 
     if (sunRef.current) {
-      sunRef.current.position.set(20, elevation + 28, playerZRef.current - 16);
+      sunRef.current.position.set(22, elevation + 32, playerZRef.current - 16);
       sunRef.current.color
-        .set("#FFD08A")
-        .lerp(new THREE.Color("#A5B4FC"), bridgeFactor * 0.72)
-        .lerp(new THREE.Color("#F472B6"), parkFactor * 0.55);
-      sunRef.current.intensity = 1.65 - (bridgeFactor + parkFactor) * 0.45;
+        .set("#FFF1D6")
+        .lerp(new THREE.Color("#FFE4B8"), bridgeFactor * 0.5)
+        .lerp(new THREE.Color("#F9A8D4"), parkFactor * 0.35);
+      sunRef.current.intensity = 1.95 - parkFactor * 0.35;
     }
   });
 

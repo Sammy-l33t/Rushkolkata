@@ -56,6 +56,8 @@ export interface HudSnapshot {
   lap: number;
   totalLaps: number;
   lapTimeSec: number;
+  racePosition: number;
+  totalRacers: number;
   speedKmh: number;
   speedLimitKmh: number;
   nitroCharge: number; // 0..100

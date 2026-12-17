@@ -754,3 +754,206 @@ export function getStopSignTexture(): THREE.CanvasTexture {
   textureCache.set(key, tex);
   return tex;
 }
+
+/**
+ * Black-and-yellow striped road curb texture
+ */
+export function getStripedCurbTexture(): THREE.CanvasTexture {
+  const key = "striped-curb";
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 === 0 ? "#FACC15" : "#18181B";
+    ctx.fillRect(i * 32, 0, 32, 64);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 1);
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Light-grey tiled pedestrian sidewalk texture
+ */
+export function getSidewalkTileTexture(): THREE.CanvasTexture {
+  const key = "sidewalk-tile";
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = "#D4D4D8";
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = "#A1A1AA";
+  ctx.lineWidth = 3;
+  for (let i = 0; i <= 256; i += 32) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 256);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(256, i);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 10);
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Sunlit city apartment/office tower facade texture
+ */
+export function getCityTowerTexture(tone: "sand" | "slate" | "warm"): THREE.CanvasTexture {
+  const key = `city-tower-${tone}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle =
+    tone === "sand" ? "#C8B393" : tone === "warm" ? "#D6B792" : "#9CA3AF";
+  ctx.fillRect(0, 0, 256, 512);
+
+  for (let y = 20; y < 490; y += 26) {
+    for (let x = 16; x < 236; x += 28) {
+      const lit = (x * 7 + y * 13) % 5 === 0;
+      ctx.fillStyle = lit ? "#FDE68A" : "#3B4252";
+      ctx.fillRect(x, y, 16, 14);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Pink/magenta reflective chevron barrier sign
+ */
+export function getChevronSignTexture(): THREE.CanvasTexture {
+  const key = "pink-chevron-sign";
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 96;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = "#18181B";
+  ctx.fillRect(0, 0, 128, 96);
+
+  ctx.strokeStyle = "#F472B6";
+  ctx.lineWidth = 12;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  [44, 82].forEach((cx) => {
+    ctx.beginPath();
+    ctx.moveTo(cx + 18, 20);
+    ctx.lineTo(cx - 10, 48);
+    ctx.lineTo(cx + 18, 76);
+    ctx.stroke();
+  });
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Glowing "AUTO RUSH" highway billboard texture
+ */
+export function getBillboardTexture(): THREE.CanvasTexture {
+  const key = "autorush-billboard";
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+
+  const grad = ctx.createLinearGradient(0, 0, 512, 256);
+  grad.addColorStop(0, "#FF4D8D");
+  grad.addColorStop(0.55, "#FF8A3D");
+  grad.addColorStop(1, "#FFD147");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 256);
+
+  ctx.strokeStyle = "#18181B";
+  ctx.lineWidth = 12;
+  ctx.strokeRect(8, 8, 496, 240);
+
+  ctx.fillStyle = "#18181B";
+  ctx.textAlign = "center";
+  ctx.font = "italic bold 68px sans-serif";
+  ctx.fillText("AUTO RUSH", 256, 128);
+
+  ctx.font = "bold 28px sans-serif";
+  ctx.fillText("KOLKATA GRAND PRIX · NO REFUSAL", 256, 186);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Segmented radial boost/gauge ring beneath the player's auto
+ */
+export function getAutoUnderRingTexture(): THREE.CanvasTexture {
+  const key = "auto-under-ring";
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+
+  const cx = 256;
+  const cy = 256;
+  const segments = 32;
+  for (let i = 0; i < segments; i++) {
+    const a0 = (i / segments) * Math.PI * 2 + 0.03;
+    const a1 = ((i + 1) / segments) * Math.PI * 2 - 0.03;
+    const active = i >= 6 && i <= 26;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 212, a0, a1);
+    ctx.arc(cx, cy, 172, a1, a0, true);
+    ctx.closePath();
+    ctx.fillStyle = active ? "rgba(255, 255, 255, 0.88)" : "rgba(255, 255, 255, 0.16)";
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  textureCache.set(key, tex);
+  return tex;
+}

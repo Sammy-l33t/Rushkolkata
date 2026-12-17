@@ -3,9 +3,7 @@
 import React from "react";
 import {
   CheckCircle2,
-  Coins,
   Flame,
-  Lock,
   Sparkles,
   Star,
   Trophy,
@@ -17,23 +15,17 @@ import { DailyMissionState, RankEntry, UpgradeLevels } from "@/data/playerProgre
 import { KOLKATA_TRACKS } from "@/data/tracks";
 
 interface GarageModalProps {
-  coins: number;
   selectedAutoId: AutoId;
-  unlockedAutos: AutoId[];
   upgrades: UpgradeLevels;
   onSelectAuto: (id: AutoId) => void;
-  onUnlockAuto: (id: AutoId) => void;
   onUpgradePart: (part: keyof UpgradeLevels) => void;
   onClose: () => void;
 }
 
 export const GarageModal: React.FC<GarageModalProps> = ({
-  coins,
   selectedAutoId,
-  unlockedAutos,
   upgrades,
   onSelectAuto,
-  onUnlockAuto,
   onUpgradePart,
   onClose,
 }) => {
@@ -62,21 +54,15 @@ export const GarageModal: React.FC<GarageModalProps> = ({
           <X className="h-4 w-4" />
         </button>
 
-        <div className="flex items-center justify-between pr-10">
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FF5E3A]/20 text-[#FFB830]">
-              <Wrench className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="font-display text-xl font-bold italic tracking-wide text-[#FFD94A] uppercase">
-                KOLKATA GARAGE
-              </h2>
-              <p className="text-xs text-zinc-400">{currentAuto.name}</p>
-            </div>
+        <div className="flex items-center gap-2 pr-10">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FF5E3A]/20 text-[#FFB830]">
+            <Wrench className="h-5 w-5" />
           </div>
-          <div className="flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-[#080A18] px-3 py-1 font-mono text-xs font-bold text-amber-300 tabular-nums">
-            <Coins className="h-3.5 w-3.5 text-amber-400" />
-            <span>{coins.toLocaleString("en-IN")}</span>
+          <div>
+            <h2 className="font-display text-xl font-bold italic tracking-wide text-[#FFD94A] uppercase">
+              KOLKATA GARAGE
+            </h2>
+            <p className="text-xs text-zinc-400">{currentAuto.name} · All Autos Unlocked</p>
           </div>
         </div>
 
@@ -104,17 +90,15 @@ export const GarageModal: React.FC<GarageModalProps> = ({
             ))}
           </div>
 
-          {/* Performance Upgrades */}
+          {/* Free Performance Tuning */}
           <div>
             <div className="mb-2 font-display text-[11px] font-bold tracking-[0.2em] text-[#FFB830] uppercase">
-              PERFORMANCE UPGRADES
+              PERFORMANCE TUNING
             </div>
             <div className="space-y-2">
               {upgradeSpecs.map((u) => {
                 const lvl = upgrades[u.key];
                 const maxed = lvl >= 5;
-                const cost = 350 + lvl * 350;
-                const canAfford = coins >= cost;
                 return (
                   <div
                     key={u.key}
@@ -131,11 +115,11 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     </div>
                     <button
                       type="button"
-                      disabled={maxed || !canAfford}
+                      disabled={maxed}
                       onClick={() => onUpgradePart(u.key)}
-                      className="shrink-0 rounded-xl bg-gradient-to-r from-[#FF4D8D] to-[#FF8A3D] px-3 py-1.5 font-mono text-xs font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-40"
+                      className="shrink-0 rounded-xl bg-gradient-to-r from-[#FF4D8D] to-[#FF8A3D] px-3 py-1.5 font-display text-xs font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-40"
                     >
-                      {maxed ? "MAX" : `₹${cost}`}
+                      {maxed ? "MAX" : "TUNE +1"}
                     </button>
                   </div>
                 );
@@ -143,16 +127,14 @@ export const GarageModal: React.FC<GarageModalProps> = ({
             </div>
           </div>
 
-          {/* 6 Auto Collection Selector */}
+          {/* All 6 Playable Kolkata Autos */}
           <div>
             <div className="mb-2 font-display text-[11px] font-bold tracking-[0.2em] text-[#FFB830] uppercase">
-              AUTO COLLECTION ({unlockedAutos.length}/{KOLKATA_AUTOS.length})
+              AUTO COLLECTION ({KOLKATA_AUTOS.length}/{KOLKATA_AUTOS.length})
             </div>
             <div className="grid grid-cols-2 gap-2">
               {KOLKATA_AUTOS.map((auto) => {
-                const unlocked = unlockedAutos.includes(auto.id);
                 const active = selectedAutoId === auto.id;
-                const canAfford = coins >= auto.price;
                 return (
                   <div
                     key={auto.id}
@@ -182,30 +164,14 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
                     <button
                       type="button"
-                      disabled={!unlocked && !canAfford}
-                      onClick={() =>
-                        unlocked ? onSelectAuto(auto.id) : onUnlockAuto(auto.id)
-                      }
-                      className={`mt-2.5 flex w-full items-center justify-center gap-1 rounded-xl py-1.5 font-display text-xs font-bold transition-opacity ${
+                      onClick={() => onSelectAuto(auto.id)}
+                      className={`mt-2.5 flex w-full items-center justify-center rounded-xl py-1.5 font-display text-xs font-bold transition-opacity ${
                         active
                           ? "bg-[#00E5B4] text-zinc-950"
-                          : unlocked
-                            ? "border border-white/20 bg-white/10 text-white hover:bg-white/20"
-                            : canAfford
-                              ? "arcade-pill-gradient text-white"
-                              : "bg-white/5 text-zinc-500"
+                          : "border border-white/20 bg-white/10 text-white hover:bg-white/20"
                       }`}
                     >
-                      {active ? (
-                        "SELECTED"
-                      ) : unlocked ? (
-                        "DRIVE"
-                      ) : (
-                        <>
-                          <Lock className="h-3 w-3" />
-                          <span>{auto.price.toLocaleString("en-IN")}</span>
-                        </>
-                      )}
+                      {active ? "SELECTED" : "DRIVE"}
                     </button>
                   </div>
                 );
@@ -264,7 +230,7 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
               DAILY MISSIONS
             </h2>
             <p className="text-xs text-zinc-400">
-              Complete all 3 for a +500 coin Grand Prix bonus.
+              Complete all 3 Kolkata Grand Prix challenges today.
             </p>
           </div>
         </div>
@@ -280,9 +246,9 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-zinc-100">{m.title}</div>
-                  <div className="font-mono text-xs font-bold text-amber-300 tabular-nums">
-                    +{m.reward}
-                  </div>
+                  <span className="rounded bg-[#00E5B4]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#00E5B4]">
+                    CHALLENGE
+                  </span>
                 </div>
                 <div className="mt-2 flex items-center gap-3">
                   <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
@@ -297,7 +263,7 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
                   {m.claimed ? (
                     <span className="flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      Claimed
+                      Done
                     </span>
                   ) : (
                     <button
@@ -319,8 +285,8 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-[#FFB830]" />
             <div>
-              <div className="text-xs font-bold text-zinc-100">All-3 Completion Bonus</div>
-              <div className="font-mono text-[11px] text-amber-300">+500 Free Coins</div>
+              <div className="text-xs font-bold text-zinc-100">All-3 Completion Stamp</div>
+              <div className="font-mono text-[11px] text-amber-300">Grand Prix Mastery</div>
             </div>
           </div>
           <button
@@ -329,7 +295,7 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
             onClick={onClaimAllBonus}
             className="rounded-xl arcade-cta-gradient px-3.5 py-1.5 font-display text-xs font-bold text-white disabled:opacity-40"
           >
-            {allBonusClaimed ? "CLAIMED" : "CLAIM +500"}
+            {allBonusClaimed ? "STAMPED" : "COMPLETE"}
           </button>
         </div>
       </div>
@@ -430,7 +396,7 @@ export const RanksModal: React.FC<RanksModalProps> = ({
                     {r.fareInr.toLocaleString("en-IN")}
                   </div>
                   <div className="text-[10px] text-[#00E5B4] tabular-nums">
-                    +{r.coinsEarned} coins
+                    {r.stars}★
                   </div>
                 </div>
               </div>

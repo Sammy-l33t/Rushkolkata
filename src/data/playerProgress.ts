@@ -1,4 +1,5 @@
-import { AutoId } from "@/data/autos";
+import { AutoId, KOLKATA_AUTOS } from "@/data/autos";
+import { KOLKATA_TRACKS } from "@/data/tracks";
 import {
   CameraMode,
   ControllerVibration,
@@ -145,10 +146,10 @@ export const DEFAULT_SETTINGS: GameSettings = {
 export function getDefaultProgress(): PlayerProgress {
   const today = getTodayKey();
   return {
-    coins: 350,
-    unlockedAutos: ["ballygunge-classic"],
+    coins: 0,
+    unlockedAutos: KOLKATA_AUTOS.map((a) => a.id),
     selectedAutoId: "ballygunge-classic",
-    unlockedTracks: ["north-gali"],
+    unlockedTracks: KOLKATA_TRACKS.map((t) => t.id),
     selectedTrackId: "north-gali",
     difficulty: "easy",
     upgrades: {
@@ -192,6 +193,8 @@ export function loadProgress(): PlayerProgress {
     return {
       ...base,
       ...parsed,
+      unlockedAutos: KOLKATA_AUTOS.map((a) => a.id),
+      unlockedTracks: KOLKATA_TRACKS.map((t) => t.id),
       upgrades: { ...base.upgrades, ...(parsed.upgrades ?? {}) },
       trackStars: { ...base.trackStars, ...(parsed.trackStars ?? {}) },
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },

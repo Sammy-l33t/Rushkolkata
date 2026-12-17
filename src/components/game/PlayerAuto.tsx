@@ -6,6 +6,7 @@ import { useFrame } from "@react-three/fiber";
 import { AutoSpec, getAutoById } from "@/data/autos";
 import {
   getAutoRearBodyTexture,
+  getAutoUnderRingTexture,
   getAutoYellowCanopyTexture,
 } from "@/game/textures";
 
@@ -186,8 +187,14 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
   const tailLeftMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const tailRightMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const exhaustGlowRef = useRef<THREE.Mesh>(null);
+  const underRingRef = useRef<THREE.Mesh>(null);
 
   const geos = useMemo(() => getAutoGeometries(), []);
+
+  const underRingTex = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    return getAutoUnderRingTexture();
+  }, []);
 
   const canopyTextures = useMemo(() => {
     if (typeof document === "undefined") return null;
@@ -272,6 +279,12 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
       exhaustGlowRef.current.visible = v.isBoosting;
       exhaustGlowRef.current.scale.setScalar(0.85 + Math.sin(t * 42) * 0.28);
     }
+
+    if (underRingRef.current) {
+      underRingRef.current.rotation.z = t * (v.isBoosting ? 0.9 : 0.22);
+      const ringScale = v.isBoosting ? 1.07 : 1.0;
+      underRingRef.current.scale.setScalar(ringScale);
+    }
   });
 
   return (
@@ -281,6 +294,24 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
         <circleGeometry args={[1.42, 24]} />
         <meshBasicMaterial color="#050507" transparent opacity={0.5} />
       </mesh>
+
+      {/* Segmented Arcade Under-Auto Radial Meter Ring (matching reference) */}
+      {underRingTex && (
+        <mesh
+          ref={underRingRef}
+          rotation={[-Math.PI / 2, 0, 0]}
+          position={[0, 0.022, 0.05]}
+        >
+          <planeGeometry args={[3.4, 3.4]} />
+          <meshBasicMaterial
+            map={underRingTex}
+            color="#FFFFFF"
+            transparent
+            opacity={0.72}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
 
       {/* Optional Neon Underglow (Park Street Rani / Salt Lake Cyber) */}
       {autoSpec.hasUnderglow && (

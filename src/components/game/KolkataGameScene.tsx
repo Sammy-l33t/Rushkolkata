@@ -31,6 +31,7 @@ import { PlayerAuto, PlayerAutoVisualRef } from "./PlayerAuto";
 
 interface InnerWorldProps {
   phase: GamePhase;
+  isPaused: boolean;
   autoSpec: AutoSpec;
   autoSwapNonce: number;
   trackSpec: TrackSpec;
@@ -76,6 +77,7 @@ function getGuideCallout(
 
 const InnerWorld: React.FC<InnerWorldProps> = ({
   phase,
+  isPaused,
   autoSpec,
   autoSwapNonce,
   trackSpec,
@@ -224,6 +226,11 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         cam.updateProjectionMatrix();
       }
       audioEngine.updateEngine(0.15, false, false, false, zSample.zone, zSample.bridgeFactor);
+      return;
+    }
+
+    if (phase === "playing" && isPaused) {
+      audioEngine.updateEngine(0.1, false, false, false, s.lastZone, 0);
       return;
     }
 
@@ -695,6 +702,13 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       Math.floor(s.tripMeters / trackSpec.lapLengthMeters) + 1
     );
     const raceFinished = s.tripMeters >= totalTrackMeters;
+    const progressRatio = Math.min(1, s.tripMeters / Math.max(1, totalTrackMeters));
+    const speedFactor = Math.min(1, Math.max(0, (s.speed - 14) / 22));
+    const overtakesBoost = Math.min(3, Math.floor((s.nearMissCount + s.nitroCollectedThisRun) / 2));
+    const racePosition = Math.max(
+      1,
+      Math.min(8, Math.round(8 - progressRatio * 5.2 - speedFactor * 1.4 - overtakesBoost * 0.45))
+    );
 
     const buildSnapshot = (
       nextPhase: GamePhase,
@@ -726,6 +740,8 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         lap: currentLap,
         totalLaps: trackSpec.defaultLaps,
         lapTimeSec: s.elapsedRaceSec,
+        racePosition,
+        totalRacers: 8,
         speedKmh: Math.round(s.speed * GAME_CONSTANTS.SPEED_DISPLAY_FACTOR),
         speedLimitKmh: GAME_CONSTANTS.POLICE_SPEED_LIMIT_KMH,
         nitroCharge: Math.round(s.nitroCharge),
@@ -794,6 +810,7 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
 
 interface KolkataGameSceneProps {
   phase: GamePhase;
+  isPaused: boolean;
   autoSpec: AutoSpec;
   autoSwapNonce: number;
   trackSpec: TrackSpec;
@@ -811,6 +828,7 @@ interface KolkataGameSceneProps {
 
 export const KolkataGameScene: React.FC<KolkataGameSceneProps> = ({
   phase,
+  isPaused,
   autoSpec,
   autoSwapNonce,
   trackSpec,
@@ -836,6 +854,7 @@ export const KolkataGameScene: React.FC<KolkataGameSceneProps> = ({
       <InnerWorld
         key={`${runKey}-${trackSpec.id}`}
         phase={phase}
+        isPaused={isPaused}
         autoSpec={autoSpec}
         autoSwapNonce={autoSwapNonce}
         trackSpec={trackSpec}

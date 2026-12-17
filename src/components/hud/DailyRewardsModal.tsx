@@ -1,11 +1,11 @@
 "use client";
 
 import React from "react";
-import { Check, Coins, Flame, Gift, Sparkles, X } from "lucide-react";
+import { Check, Flame, Sparkles, Trophy, X } from "lucide-react";
 import { DAILY_CHECKIN_REWARDS } from "@/data/playerProgress";
 
 interface DailyRewardsModalProps {
-  streakDay: number; // 1..7
+  streakDay: number;
   claimedToday: boolean;
   onClaim: () => void;
   onClose: () => void;
@@ -23,7 +23,7 @@ export const DailyRewardsModal: React.FC<DailyRewardsModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close daily rewards"
+          aria-label="Close daily streak"
           className="absolute top-4 right-4 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#080A18] text-zinc-400 hover:text-white"
         >
           <X className="h-4 w-4" />
@@ -35,18 +35,18 @@ export const DailyRewardsModal: React.FC<DailyRewardsModalProps> = ({
           </div>
           <div>
             <h2 className="font-display text-xl font-bold italic tracking-wide text-[#FFD94A] uppercase">
-              DAILY CHECK-IN
+              DAILY STREAK
             </h2>
             <p className="text-xs text-zinc-400">
-              Forgiving streak: missed days keep your next reward waiting.
+              All tracks &amp; autos are unlocked. Keep your daily Kolkata streak alive!
             </p>
           </div>
         </div>
 
-        {/* 7-Day Escalating Free Coin Grid */}
         <div className="mt-4 grid grid-cols-3 gap-2.5">
           {DAILY_CHECKIN_REWARDS.map((item) => {
-            const isPast = item.day < streakDay || (item.day === streakDay && claimedToday);
+            const isPast =
+              item.day < streakDay || (item.day === streakDay && claimedToday);
             const isCurrent = item.day === streakDay && !claimedToday;
             const isDay7 = item.day === 7;
 
@@ -70,20 +70,14 @@ export const DailyRewardsModal: React.FC<DailyRewardsModalProps> = ({
                   {isPast && <Check className="h-3.5 w-3.5 text-emerald-400" />}
                 </div>
 
-                <div className="mt-1 flex items-center gap-1 font-mono text-sm font-bold text-amber-300 tabular-nums">
+                <div className="mt-1 flex items-center gap-1 font-mono text-xs font-semibold text-[#00E5B4]">
                   {isDay7 ? (
                     <Sparkles className="h-4 w-4 text-[#00E5B4]" />
                   ) : (
-                    <Coins className="h-3.5 w-3.5 text-amber-400" />
+                    <Trophy className="h-3.5 w-3.5 text-amber-400" />
                   )}
-                  <span>+{item.coins.toLocaleString("en-IN")}</span>
+                  <span>{isDay7 ? "+1 Engine Tune" : "Streak Stamp"}</span>
                 </div>
-
-                {item.bonusLabel && (
-                  <span className="mt-0.5 rounded-full bg-[#00E5B4]/20 px-2 py-0.5 text-[10px] font-semibold text-[#00E5B4]">
-                    {item.bonusLabel}
-                  </span>
-                )}
               </div>
             );
           })}
@@ -95,8 +89,8 @@ export const DailyRewardsModal: React.FC<DailyRewardsModalProps> = ({
           onClick={onClaim}
           className="arcade-cta-gradient mt-5 flex w-full items-center justify-center gap-2 rounded-2xl py-3 font-display text-base font-bold italic tracking-wider text-white shadow-lg transition-opacity hover:opacity-95 disabled:cursor-default disabled:opacity-50"
         >
-          <Gift className="h-4 w-4" />
-          <span>{claimedToday ? "CLAIMED TODAY" : `CLAIM DAY ${streakDay} REWARD`}</span>
+          <Flame className="h-4 w-4" />
+          <span>{claimedToday ? "CHECKED IN TODAY" : `STAMP DAY ${streakDay}`}</span>
         </button>
       </div>
     </div>

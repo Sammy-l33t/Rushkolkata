@@ -12,8 +12,6 @@ import dynamic from "next/dynamic";
 import { audioEngine } from "@/audio/KolkataAudioEngine";
 import { AutoId, getAutoById, KOLKATA_AUTOS } from "@/data/autos";
 import {
-  BONUS_BOX_INTERVAL_MS,
-  DAILY_CHECKIN_REWARDS,
   DailyMissionState,
   GameSettings,
   getProgressSnapshot,
@@ -102,6 +100,8 @@ function makeInitialHud(trackId: TrackId): HudSnapshot {
     lap: 1,
     totalLaps: track.defaultLaps,
     lapTimeSec: 0,
+    racePosition: 8,
+    totalRacers: 8,
     speedKmh: 0,
     speedLimitKmh: GAME_CONSTANTS.POLICE_SPEED_LIMIT_KMH,
     nitroCharge: 60,
@@ -110,7 +110,12 @@ function makeInitialHud(trackId: TrackId): HudSnapshot {
     maxArmour: 1,
     fps: 60,
     zone: trackId,
-    routeStage: trackId === "howrah-bridge" ? "howrah-bridge" : trackId === "park-street" ? "park-street" : "north-gali",
+    routeStage:
+      trackId === "howrah-bridge"
+        ? "howrah-bridge"
+        : trackId === "park-street"
+          ? "park-street"
+          : "north-gali",
     zoneTransition: trackId === "howrah-bridge" ? 1 : 0,
     zoneProgress: 0,
     routeProgress: track.startDistanceMeters / GAME_CONSTANTS.ZONE_CYCLE_M,
@@ -143,14 +148,13 @@ export const KolkataAutoRushGame: React.FC = () => {
   );
 
   const [phase, setPhase] = useState<GamePhase>("menu");
+  const [isPaused, setIsPaused] = useState(false);
   const [runKey, setRunKey] = useState(0);
   const [autoSwapNonce, setAutoSwapNonce] = useState(0);
   const [sceneReady, setSceneReady] = useState(false);
   const [activeTab, setActiveTab] = useState<HomeTab>("race");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dailyModalOpen, setDailyModalOpen] = useState(false);
-  const dailyAutoPromptedRef = useRef(false);
-  const [coinPopAmount, setCoinPopAmount] = useState<number | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(() =>
     makeInitialHud(progress.selectedTrackId)
   );
@@ -172,22 +176,6 @@ export const KolkataAutoRushGame: React.FC = () => {
   );
   const selectedTrack = getTrackById(progress.selectedTrackId);
 
-  const triggerCoinPop = useCallback((amount: number) => {
-    setCoinPopAmount(amount);
-    setTimeout(() => setCoinPopAmount(null), 1150);
-  }, []);
-
-  // Auto-open Daily Check-In once per day on first visit if unclaimed
-  useEffect(() => {
-    if (dailyAutoPromptedRef.current || progress.claimedToday) return;
-    dailyAutoPromptedRef.current = true;
-    const timer = setTimeout(() => {
-      setDailyModalOpen(true);
-    }, 550);
-    return () => clearTimeout(timer);
-  }, [progress.claimedToday]);
-
-  // Sync audio levels whenever settings change
   useEffect(() => {
     audioEngine.setMusicVolume(progress.settings.musicVol);
     audioEngine.setEffectsVolume(progress.settings.effectsVol);
@@ -245,27 +233,6 @@ export const KolkataAutoRushGame: React.FC = () => {
     mutateProgress((prev) => ({ ...prev, selectedAutoId: id }));
   }, []);
 
-  const handleUnlockAuto = useCallback(
-    (autoId?: AutoId) => {
-      const targetId = autoId ?? progress.selectedAutoId;
-      const spec = getAutoById(targetId);
-      mutateProgress((prev) => {
-        if (prev.unlockedAutos.includes(targetId) || prev.coins < spec.price) {
-          return prev;
-        }
-        audioEngine.playCoinBurst();
-        triggerCoinPop(0);
-        return {
-          ...prev,
-          coins: prev.coins - spec.price,
-          unlockedAutos: [...prev.unlockedAutos, targetId],
-          selectedAutoId: targetId,
-        };
-      });
-    },
-    [progress.selectedAutoId, triggerCoinPop]
-  );
-
   const handleSelectTrack = useCallback((id: TrackId) => {
     const tr = getTrackById(id);
     mutateProgress((prev) => ({
@@ -275,23 +242,6 @@ export const KolkataAutoRushGame: React.FC = () => {
     }));
   }, []);
 
-  const handleUnlockTrack = useCallback((id: TrackId) => {
-    const tr = getTrackById(id);
-    mutateProgress((prev) => {
-      if (prev.unlockedTracks.includes(id) || prev.coins < tr.price) {
-        return prev;
-      }
-      audioEngine.playCoinBurst();
-      return {
-        ...prev,
-        coins: prev.coins - tr.price,
-        unlockedTracks: [...prev.unlockedTracks, id],
-        selectedTrackId: id,
-        difficulty: tr.defaultDifficulty,
-      };
-    });
-  }, []);
-
   const handleSelectDifficulty = useCallback((difficulty: DifficultyId) => {
     mutateProgress((prev) => ({ ...prev, difficulty }));
   }, []);
@@ -299,12 +249,10 @@ export const KolkataAutoRushGame: React.FC = () => {
   const handleUpgradePart = useCallback((part: keyof UpgradeLevels) => {
     mutateProgress((prev) => {
       const lvl = prev.upgrades[part];
-      const cost = 350 + lvl * 350;
-      if (lvl >= 5 || prev.coins < cost) return prev;
-      audioEngine.playCoinBurst();
+      if (lvl >= 5) return prev;
+      audioEngine.playBonusChime();
       return {
         ...prev,
-        coins: prev.coins - cost,
         upgrades: { ...prev.upgrades, [part]: lvl + 1 },
       };
     });
@@ -313,10 +261,7 @@ export const KolkataAutoRushGame: React.FC = () => {
   const handleClaimDailyCheckIn = useCallback(() => {
     mutateProgress((prev) => {
       if (prev.claimedToday) return prev;
-      const rewardItem =
-        DAILY_CHECKIN_REWARDS[prev.streakDay - 1] ?? DAILY_CHECKIN_REWARDS[0];
       audioEngine.playCoinBurst();
-      triggerCoinPop(rewardItem.coins);
       const nextDay = prev.streakDay >= 7 ? 1 : prev.streakDay + 1;
       const bonusUpgrade =
         prev.streakDay === 7 && prev.upgrades.engine < 5
@@ -324,73 +269,46 @@ export const KolkataAutoRushGame: React.FC = () => {
           : prev.upgrades;
       return {
         ...prev,
-        coins: prev.coins + rewardItem.coins,
         lastCheckInDate: getTodayKey(),
         claimedToday: true,
         streakDay: nextDay,
         upgrades: bonusUpgrade,
       };
     });
-  }, [triggerCoinPop]);
+  }, []);
 
-  const handleClaimBonusBox = useCallback(() => {
-    const reward = 150 + Math.floor(Math.random() * 8) * 50; // +150 to +500
+  const handleClaimMission = useCallback((id: DailyMissionState["id"]) => {
     mutateProgress((prev) => {
-      if (Date.now() < prev.nextBonusBoxAt) return prev;
+      const target = prev.missions.find((m) => m.id === id);
+      if (!target || target.claimed || target.progress < target.target) {
+        return prev;
+      }
       audioEngine.playCoinBurst();
-      triggerCoinPop(reward);
       return {
         ...prev,
-        coins: prev.coins + reward,
-        nextBonusBoxAt: Date.now() + BONUS_BOX_INTERVAL_MS,
+        missions: prev.missions.map((m) =>
+          m.id === id ? { ...m, claimed: true } : m
+        ),
       };
     });
-  }, [triggerCoinPop]);
-
-  const handleClaimMission = useCallback(
-    (id: DailyMissionState["id"]) => {
-      mutateProgress((prev) => {
-        const target = prev.missions.find((m) => m.id === id);
-        if (!target || target.claimed || target.progress < target.target) {
-          return prev;
-        }
-        audioEngine.playCoinBurst();
-        triggerCoinPop(target.reward);
-        return {
-          ...prev,
-          coins: prev.coins + target.reward,
-          missions: prev.missions.map((m) =>
-            m.id === id ? { ...m, claimed: true } : m
-          ),
-        };
-      });
-    },
-    [triggerCoinPop]
-  );
+  }, []);
 
   const handleClaimAllMissionsBonus = useCallback(() => {
     mutateProgress((prev) => {
       const allDone = prev.missions.every((m) => m.progress >= m.target);
       if (!allDone || prev.allMissionsBonusClaimed) return prev;
       audioEngine.playCoinBurst();
-      triggerCoinPop(500);
       return {
         ...prev,
-        coins: prev.coins + 500,
         allMissionsBonusClaimed: true,
       };
     });
-  }, [triggerCoinPop]);
+  }, []);
 
   const handleStartRace = useCallback(() => {
     if (!sceneReady) return;
-    if (
-      !progress.unlockedAutos.includes(progress.selectedAutoId) ||
-      !progress.unlockedTracks.includes(progress.selectedTrackId)
-    ) {
-      return;
-    }
     audioEngine.init();
+    setIsPaused(false);
     setRunKey((k) => k + 1);
     setHud((prev) => ({
       ...makeInitialHud(progress.selectedTrackId),
@@ -399,16 +317,11 @@ export const KolkataAutoRushGame: React.FC = () => {
       bestDistanceKm: prev.bestDistanceKm,
     }));
     setPhase("playing");
-  }, [
-    sceneReady,
-    progress.unlockedAutos,
-    progress.selectedAutoId,
-    progress.unlockedTracks,
-    progress.selectedTrackId,
-  ]);
+  }, [sceneReady, progress.selectedTrackId]);
 
   const handleRestart = useCallback(() => {
     audioEngine.init();
+    setIsPaused(false);
     inputRef.current = {
       left: false,
       right: false,
@@ -430,6 +343,7 @@ export const KolkataAutoRushGame: React.FC = () => {
   }, [progress.selectedTrackId]);
 
   const handleReturnHome = useCallback(() => {
+    setIsPaused(false);
     setRunKey((k) => k + 1);
     setHud((prev) => ({
       ...makeInitialHud(progress.selectedTrackId),
@@ -440,77 +354,79 @@ export const KolkataAutoRushGame: React.FC = () => {
     setPhase("menu");
   }, [progress.selectedTrackId]);
 
+  const handleTogglePause = useCallback(() => {
+    if (phase === "playing") {
+      setIsPaused((p) => !p);
+    }
+  }, [phase]);
+
   const handleHudUpdate = useCallback((snapshot: HudSnapshot) => {
     setHud(snapshot);
   }, []);
 
-  const handleGameOver = useCallback(
-    (snapshot: HudSnapshot) => {
-      setHud(snapshot);
-      setPhase("gameover");
+  const handleGameOver = useCallback((snapshot: HudSnapshot) => {
+    setIsPaused(false);
+    setHud(snapshot);
+    setPhase("gameover");
 
-      // Credit coins, update stars, ranks & daily missions
-      mutateProgress((prev) => {
-        const crossedBridgeClean =
-          (prev.selectedTrackId === "howrah-bridge" ||
-            snapshot.zone === "howrah-bridge" ||
-            snapshot.distanceKm >= 0.72) &&
-          snapshot.challanCount === 0;
+    mutateProgress((prev) => {
+      const crossedBridgeClean =
+        (prev.selectedTrackId === "howrah-bridge" ||
+          snapshot.zone === "howrah-bridge" ||
+          snapshot.distanceKm >= 0.72) &&
+        snapshot.challanCount === 0;
 
-        const nextMissions = prev.missions.map((m) => {
-          if (m.id === "finish-race" && snapshot.raceFinished) {
-            return { ...m, progress: Math.min(m.target, m.progress + 1) };
-          }
-          if (m.id === "collect-nitro") {
-            return {
-              ...m,
-              progress: Math.min(
-                m.target,
-                m.progress + snapshot.nitroCollectedThisRun
-              ),
-            };
-          }
-          if (m.id === "clean-bridge" && crossedBridgeClean) {
-            return { ...m, progress: 1 };
-          }
-          return m;
-        });
-
-        const nextStars = {
-          ...prev.trackStars,
-          [prev.selectedTrackId]: Math.max(
-            prev.trackStars[prev.selectedTrackId] ?? 0,
-            snapshot.starsEarned
-          ),
-        };
-
-        const newRank = {
-          id: `${Date.now()}`,
-          trackId: prev.selectedTrackId,
-          autoId: prev.selectedAutoId,
-          difficulty: prev.difficulty,
-          fareInr: snapshot.fareInr,
-          coinsEarned: snapshot.coinsEarned,
-          distanceKm: snapshot.distanceKm,
-          stars: snapshot.starsEarned,
-          createdAt: Date.now(),
-        };
-
-        const nextRanks = [newRank, ...prev.ranks]
-          .sort((a, b) => b.fareInr - a.fareInr)
-          .slice(0, 10);
-
-        return {
-          ...prev,
-          coins: prev.coins + snapshot.coinsEarned,
-          missions: nextMissions,
-          trackStars: nextStars,
-          ranks: nextRanks,
-        };
+      const nextMissions = prev.missions.map((m) => {
+        if (m.id === "finish-race" && snapshot.raceFinished) {
+          return { ...m, progress: Math.min(m.target, m.progress + 1) };
+        }
+        if (m.id === "collect-nitro") {
+          return {
+            ...m,
+            progress: Math.min(
+              m.target,
+              m.progress + snapshot.nitroCollectedThisRun
+            ),
+          };
+        }
+        if (m.id === "clean-bridge" && crossedBridgeClean) {
+          return { ...m, progress: 1 };
+        }
+        return m;
       });
-    },
-    []
-  );
+
+      const nextStars = {
+        ...prev.trackStars,
+        [prev.selectedTrackId]: Math.max(
+          prev.trackStars[prev.selectedTrackId] ?? 0,
+          snapshot.starsEarned
+        ),
+      };
+
+      const newRank = {
+        id: `${Date.now()}`,
+        trackId: prev.selectedTrackId,
+        autoId: prev.selectedAutoId,
+        difficulty: prev.difficulty,
+        fareInr: snapshot.fareInr,
+        coinsEarned: 0,
+        distanceKm: snapshot.distanceKm,
+        stars: snapshot.starsEarned,
+        createdAt: Date.now(),
+      };
+
+      const nextRanks = [newRank, ...prev.ranks]
+        .sort((a, b) => b.fareInr - a.fareInr)
+        .slice(0, 10);
+
+      return {
+        ...prev,
+        missions: nextMissions,
+        trackStars: nextStars,
+        ranks: nextRanks,
+      };
+    });
+  }, []);
 
   const handleTouchInput = useCallback(
     (
@@ -531,7 +447,6 @@ export const KolkataAutoRushGame: React.FC = () => {
     []
   );
 
-  // Global keyboard bindings
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
@@ -559,6 +474,7 @@ export const KolkataAutoRushGame: React.FC = () => {
 
       if (code === "KeyC" && !e.repeat) handleCycleCamera();
       if (code === "KeyM" && !e.repeat) handleToggleMute();
+      if (code === "Escape" && !e.repeat && phase === "playing") handleTogglePause();
       if (code === "KeyR" && !e.repeat && phase === "playing") handleRestart();
 
       if (code === "Enter" && phase !== "playing" && !settingsOpen && !dailyModalOpen) {
@@ -590,6 +506,7 @@ export const KolkataAutoRushGame: React.FC = () => {
     dailyModalOpen,
     handleCycleCamera,
     handleToggleMute,
+    handleTogglePause,
     handleStartRace,
     handleRestart,
   ]);
@@ -609,6 +526,7 @@ export const KolkataAutoRushGame: React.FC = () => {
       <SceneErrorBoundary>
         <KolkataGameScene
           phase={phase}
+          isPaused={isPaused}
           autoSpec={selectedAuto}
           autoSwapNonce={autoSwapNonce}
           trackSpec={selectedTrack}
@@ -627,17 +545,13 @@ export const KolkataAutoRushGame: React.FC = () => {
 
       <GameHud
         hud={hud}
+        isPaused={isPaused}
         sceneReady={sceneReady}
-        coins={progress.coins}
-        coinPopAmount={coinPopAmount}
         streakDay={progress.streakDay}
         claimedToday={progress.claimedToday}
-        nextBonusBoxAt={progress.nextBonusBoxAt}
         selectedAuto={selectedAuto}
         selectedAutoIndex={selectedAutoIndex}
-        unlockedAutos={progress.unlockedAutos}
         selectedTrack={selectedTrack}
-        unlockedTracks={progress.unlockedTracks}
         trackStars={progress.trackStars}
         difficulty={progress.difficulty}
         activeTab={activeTab}
@@ -646,15 +560,13 @@ export const KolkataAutoRushGame: React.FC = () => {
         settings={progress.settings}
         onChangeTab={(tab) => setActiveTab(tab)}
         onCycleAuto={handleCycleAuto}
-        onUnlockAuto={() => handleUnlockAuto()}
         onSelectTrack={handleSelectTrack}
-        onUnlockTrack={handleUnlockTrack}
         onSelectDifficulty={handleSelectDifficulty}
         onOpenDailyCheckIn={() => setDailyModalOpen(true)}
-        onClaimBonusBox={handleClaimBonusBox}
         onOpenSettings={() => setSettingsOpen(true)}
         onCycleCamera={handleCycleCamera}
         onToggleMute={handleToggleMute}
+        onTogglePause={handleTogglePause}
         onStartRace={handleStartRace}
         onRestart={handleRestart}
         onReturnHome={handleReturnHome}
@@ -663,12 +575,9 @@ export const KolkataAutoRushGame: React.FC = () => {
 
       {activeTab === "garage" && phase === "menu" && (
         <GarageModal
-          coins={progress.coins}
           selectedAutoId={progress.selectedAutoId}
-          unlockedAutos={progress.unlockedAutos}
           upgrades={progress.upgrades}
           onSelectAuto={handleSelectAuto}
-          onUnlockAuto={(id) => handleUnlockAuto(id)}
           onUpgradePart={handleUpgradePart}
           onClose={() => setActiveTab("race")}
         />
