@@ -14,14 +14,17 @@ import {
   getHaloSpriteTexture,
   getHighwayGantryTexture,
   getRedWhiteDividerTexture,
+  getRoadArrowTexture,
   getShopSignTexture,
   getSidewalkTileTexture,
+  getSoftShadowTexture,
+  getStartArchBannerTexture,
   getStripedCurbTexture,
   getWallPlasterPBR,
   getWetAsphaltPBR,
 } from "@/game/textures";
 import { getZoneStateAtDistance } from "@/game/zones";
-import { GamePhase } from "@/types/game";
+import { GamePhase, TimeOfDay, WeatherId } from "@/types/game";
 import { RivalGridAuto } from "./PlayerAuto";
 
 interface KolkataEnvironmentProps {
@@ -29,6 +32,8 @@ interface KolkataEnvironmentProps {
   phase: GamePhase;
   skyLighting: boolean;
   highDetail: boolean;
+  timeOfDay: TimeOfDay;
+  weather: WeatherId;
   gridBaseZ: number;
 }
 
@@ -571,93 +576,138 @@ const RiverfrontSkyline: React.FC<{ segIndex: number }> = ({ segIndex }) => {
 const LushTree: React.FC<{ position: [number, number, number]; scale?: number }> = ({
   position,
   scale = 1,
-}) => (
-  <group position={position} scale={scale}>
-    <mesh position={[0, 1.35, 0]} castShadow>
-      <cylinderGeometry args={[0.14, 0.22, 2.7, 8]} />
-      <meshStandardMaterial color="#6B4423" roughness={0.92} />
-    </mesh>
-    <mesh position={[0, 3.3, 0]} castShadow>
-      <sphereGeometry args={[1.15, 14, 12]} />
-      <meshStandardMaterial color="#4D7C0F" roughness={0.85} />
-    </mesh>
-    <mesh position={[-0.65, 2.85, 0.35]} castShadow>
-      <sphereGeometry args={[0.78, 12, 10]} />
-      <meshStandardMaterial color="#65A30D" roughness={0.85} />
-    </mesh>
-    <mesh position={[0.62, 2.95, -0.3]} castShadow>
-      <sphereGeometry args={[0.82, 12, 10]} />
-      <meshStandardMaterial color="#3F6212" roughness={0.85} />
-    </mesh>
-  </group>
-);
+}) => {
+  const shadowTex = useMemo(
+    () => (typeof document === "undefined" ? null : getSoftShadowTexture()),
+    []
+  );
+  return (
+    <group position={position} scale={scale}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+        <planeGeometry args={[2.8, 2.8]} />
+        <meshBasicMaterial
+          map={shadowTex ?? undefined}
+          color="#05070B"
+          transparent
+          opacity={0.45}
+          depthWrite={false}
+        />
+      </mesh>
+      <mesh position={[0, 1.35, 0]} castShadow>
+        <cylinderGeometry args={[0.14, 0.22, 2.7, 8]} />
+        <meshStandardMaterial color="#5C3A21" roughness={0.92} />
+      </mesh>
+      <mesh position={[0, 3.3, 0]} castShadow>
+        <sphereGeometry args={[1.18, 14, 12]} />
+        <meshStandardMaterial color="#3F6B27" roughness={0.88} />
+      </mesh>
+      <mesh position={[-0.66, 2.85, 0.35]} castShadow>
+        <sphereGeometry args={[0.8, 12, 10]} />
+        <meshStandardMaterial color="#4D822E" roughness={0.88} />
+      </mesh>
+      <mesh position={[0.62, 2.95, -0.3]} castShadow>
+        <sphereGeometry args={[0.84, 12, 10]} />
+        <meshStandardMaterial color="#2E541E" roughness={0.88} />
+      </mesh>
+    </group>
+  );
+};
 
 /**
- * Overhead Concrete Flyover / Metro Viaduct & Pink Chevron Barriers + Billboard
+ * Overhead Concrete Flyover / Metro Viaduct, Pink Chevron Barriers, Glowing Towers & Billboard
  */
 const CityFlyoverAndProps: React.FC<{
   roadWidth: number;
   segIndex: number;
   hasFlyover: boolean;
   hasBillboard: boolean;
-}> = ({ roadWidth, segIndex, hasFlyover, hasBillboard }) => {
+  timeOfDay: TimeOfDay;
+  weather: WeatherId;
+  highDetail: boolean;
+}> = ({ roadWidth, segIndex, hasFlyover, hasBillboard, timeOfDay, weather, highDetail }) => {
   const chevronTex = useMemo(() => getChevronSignTexture(), []);
   const billboardTex = useMemo(() => getBillboardTexture(), []);
-  const towerSand = useMemo(() => getCityTowerTexture("sand"), []);
-  const towerWarm = useMemo(() => getCityTowerTexture("warm"), []);
-  const towerSlate = useMemo(() => getCityTowerTexture("slate"), []);
+  const haloTex = useMemo(() => getHaloSpriteTexture(), []);
+  const towerSand = useMemo(() => getCityTowerTexture("sand", false), []);
+  const towerSandEm = useMemo(() => getCityTowerTexture("sand", true), []);
+  const towerWarm = useMemo(() => getCityTowerTexture("warm", false), []);
+  const towerWarmEm = useMemo(() => getCityTowerTexture("warm", true), []);
+  const towerSlate = useMemo(() => getCityTowerTexture("slate", false), []);
+  const towerSlateEm = useMemo(() => getCityTowerTexture("slate", true), []);
   const half = roadWidth * 0.5;
+  const isNight = timeOfDay === "night";
+  const isRain = weather === "rain";
+  const chevronGlow = isNight ? 2.6 : isRain ? 1.85 : 1.05;
+  const windowGlow = isNight ? 1.45 : isRain ? 0.85 : timeOfDay === "sunset" ? 0.45 : 0.12;
 
   return (
     <group>
       {/* Lush trees & streetlamp posts along tiled sidewalks */}
       {[-10, 5].map((tz, i) => (
         <group key={i}>
-          <LushTree position={[-(half + 1.6), 0, tz]} scale={0.95 + (i % 2) * 0.15} />
-          <LushTree position={[half + 1.6, 0, tz + 3]} scale={0.9 + (i % 2) * 0.2} />
-          {/* Dark streetlamp pole with warm arm light */}
-          <group position={[-(half + 0.8), 0, tz + 4]}>
+          <LushTree position={[-(half + 1.8), 0, tz]} scale={0.95 + (i % 2) * 0.18} />
+          <LushTree position={[half + 1.8, 0, tz + 3]} scale={0.92 + (i % 2) * 0.22} />
+          {/* Dark streetlamp pole with warm arm light & glow halo */}
+          <group position={[-(half + 0.85), 0, tz + 4]}>
             <mesh position={[0, 3.1, 0]}>
               <cylinderGeometry args={[0.07, 0.09, 6.2, 8]} />
-              <meshStandardMaterial color="#18181B" metalness={0.5} />
+              <meshStandardMaterial color="#18181B" metalness={0.55} />
             </mesh>
             <mesh position={[0.75, 6.1, 0]} rotation={[0, 0, Math.PI / 2]}>
               <cylinderGeometry args={[0.05, 0.05, 1.5, 8]} />
               <meshStandardMaterial color="#18181B" />
             </mesh>
             <mesh position={[1.35, 6.02, 0]}>
-              <boxGeometry args={[0.38, 0.08, 0.22]} />
+              <boxGeometry args={[0.42, 0.09, 0.24]} />
               <meshStandardMaterial
                 color="#FFFBEB"
                 emissive="#FDE68A"
-                emissiveIntensity={3.0}
+                emissiveIntensity={isNight ? 4.4 : 2.6}
               />
             </mesh>
+            {(isNight || isRain || timeOfDay === "sunset") && (
+              <sprite position={[1.35, 5.9, 0]} scale={[isNight ? 4.2 : 2.6, isNight ? 4.2 : 2.6, 1]}>
+                <spriteMaterial
+                  map={haloTex}
+                  transparent
+                  opacity={isNight ? 0.65 : 0.35}
+                  blending={THREE.AdditiveBlending}
+                  depthWrite={false}
+                />
+              </sprite>
+            )}
           </group>
         </group>
       ))}
 
-      {/* Pink/magenta reflective chevron signs along shoulder */}
-      {[-12, -7.5, -3, 1.5, 6, 10.5].map((cz, i) => (
-        <group key={i} position={[half + 0.55, 0, cz]}>
-          <mesh position={[0, 0.38, 0]}>
-            <cylinderGeometry args={[0.04, 0.04, 0.76, 6]} />
-            <meshStandardMaterial color="#27272A" />
-          </mesh>
-          <mesh position={[0, 0.72, 0]}>
-            <boxGeometry args={[0.62, 0.44, 0.06]} />
-            <meshStandardMaterial
-              map={chevronTex}
-              emissive="#EC4899"
-              emissiveMap={chevronTex}
-              emissiveIntensity={0.45}
-            />
-          </mesh>
+      {/* Neon pink/magenta triple-chevron curve signs on BOTH shoulders (signature autorush.autos look) */}
+      {[-12, -7.2, -2.4, 2.4, 7.2, 12].map((cz, i) => (
+        <group key={i}>
+          {([-1, 1] as const).map((side) =>
+            side === 1 || segIndex % 2 === 0 || i % 2 === 0 ? (
+              <group key={side} position={[side * (half + 0.56), 0, cz]}>
+                <mesh position={[0, 0.44, 0]}>
+                  <cylinderGeometry args={[0.04, 0.045, 0.88, 6]} />
+                  <meshStandardMaterial color="#1F2937" />
+                </mesh>
+                <mesh position={[0, 0.82, 0]}>
+                  <boxGeometry args={[0.92, 0.48, 0.07]} />
+                  <meshStandardMaterial
+                    map={chevronTex}
+                    emissive="#F43F9B"
+                    emissiveMap={chevronTex}
+                    emissiveIntensity={chevronGlow}
+                    roughness={0.35}
+                  />
+                </mesh>
+              </group>
+            ) : null
+          )}
         </group>
       ))}
 
       {/* Glowing "AUTO RUSH" Highway Billboard */}
-      {hasBillboard && (
+      {highDetail && hasBillboard && (
         <group position={[half + 2.8, 0, -4]}>
           <mesh position={[0, 2.4, 0]}>
             <cylinderGeometry args={[0.16, 0.2, 4.8, 10]} />
@@ -669,49 +719,77 @@ const CityFlyoverAndProps: React.FC<{
               map={billboardTex}
               emissive="#FF8A3D"
               emissiveMap={billboardTex}
-              emissiveIntensity={0.35}
-              roughness={0.4}
+              emissiveIntensity={isNight ? 0.95 : 0.45}
+              roughness={0.38}
             />
           </mesh>
         </group>
       )}
 
       {/* Concrete Overhead Flyover / Metro Viaduct */}
-      {hasFlyover && (
+      {highDetail && hasFlyover && (
         <group position={[0, 7.2, 0]}>
           <mesh rotation={[0, 0.12, 0]}>
             <boxGeometry args={[roadWidth + 46, 1.35, 4.4]} />
-            <meshStandardMaterial color="#9E8B76" roughness={0.85} />
+            <meshStandardMaterial color={isNight ? "#374151" : "#9E8B76"} roughness={0.85} />
           </mesh>
           <mesh position={[0, 0.85, 2.15]} rotation={[0, 0.12, 0]}>
             <boxGeometry args={[roadWidth + 46, 0.55, 0.28]} />
-            <meshStandardMaterial color="#B5A48E" roughness={0.82} />
+            <meshStandardMaterial color={isNight ? "#4B5563" : "#B5A48E"} roughness={0.82} />
           </mesh>
-          {/* Tapered Concrete Viaduct Piers */}
+          {/* Warm under-viaduct strip accent */}
+          <mesh position={[0, -0.7, 1.8]} rotation={[0, 0.12, 0]}>
+            <boxGeometry args={[roadWidth + 24, 0.08, 0.12]} />
+            <meshStandardMaterial
+              color="#FDE68A"
+              emissive="#FBBF24"
+              emissiveIntensity={isNight ? 2.4 : 0.6}
+            />
+          </mesh>
           {[-(half + 4.8), half + 4.8].map((px, pi) => (
             <mesh key={pi} position={[px, -3.7, 0]}>
               <cylinderGeometry args={[0.72, 0.92, 7.4, 12]} />
-              <meshStandardMaterial color="#8E7C68" roughness={0.88} />
+              <meshStandardMaterial color={isNight ? "#334155" : "#8E7C68"} roughness={0.88} />
             </mesh>
           ))}
         </group>
       )}
 
-      {/* Distant Sunlit City Apartment & Office Towers */}
+      {/* Glass-and-Concrete City Towers with Illuminated Window Grids */}
       {([-1, 1] as const).map((side) => {
-        const h1 = 16 + ((segIndex * 3) % 4) * 5;
-        const h2 = 13 + ((segIndex * 5) % 4) * 4.5;
-        const tex1 = segIndex % 2 === 0 ? towerSand : towerWarm;
-        const tex2 = segIndex % 3 === 0 ? towerSlate : towerSand;
+        const h1 = 22 + ((segIndex * 3) % 4) * 6.5;
+        const h2 = 16 + ((segIndex * 5) % 4) * 5.2;
+        const set1 =
+          segIndex % 2 === 0
+            ? { map: towerSand, em: towerSandEm }
+            : { map: towerWarm, em: towerWarmEm };
+        const set2 =
+          segIndex % 3 === 0
+            ? { map: towerSlate, em: towerSlateEm }
+            : { map: towerSand, em: towerSandEm };
         return (
-          <group key={side} position={[side * (half + 18), 0, 0]}>
+          <group key={side} position={[side * (half + 17), 0, 0]}>
             <mesh position={[0, h1 * 0.5, -7]}>
-              <boxGeometry args={[9, h1, 10]} />
-              <meshStandardMaterial map={tex1} roughness={0.82} />
+              <boxGeometry args={[10.5, h1, 11.5]} />
+              <meshStandardMaterial
+                map={set1.map}
+                emissive="#FFFFFF"
+                emissiveMap={set1.em}
+                emissiveIntensity={windowGlow}
+                roughness={0.42}
+                metalness={0.35}
+              />
             </mesh>
-            <mesh position={[side * 5, h2 * 0.5, 6]}>
-              <boxGeometry args={[8.5, h2, 9]} />
-              <meshStandardMaterial map={tex2} roughness={0.82} />
+            <mesh position={[side * 5.5, h2 * 0.5, 6.5]}>
+              <boxGeometry args={[9.5, h2, 10.5]} />
+              <meshStandardMaterial
+                map={set2.map}
+                emissive="#FFFFFF"
+                emissiveMap={set2.em}
+                emissiveIntensity={windowGlow * 0.9}
+                roughness={0.42}
+                metalness={0.35}
+              />
             </mesh>
           </group>
         );
@@ -753,10 +831,12 @@ const DirectionalGantry: React.FC<{
   );
 };
 
-const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
-  segIndex,
-  highDetail,
-}) => {
+const WorldSegment: React.FC<{
+  segIndex: number;
+  highDetail: boolean;
+  timeOfDay: TimeOfDay;
+  weather: WeatherId;
+}> = ({ segIndex, highDetail, timeOfDay, weather }) => {
   const asphaltPbr = useMemo(() => {
     if (typeof document === "undefined") return null;
     return getWetAsphaltPBR();
@@ -773,6 +853,10 @@ const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
     if (typeof document === "undefined") return null;
     return getSidewalkTileTexture();
   }, []);
+  const arrowTex = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    return getRoadArrowTexture();
+  }, []);
 
   const zPos = -segIndex * SEG_LEN;
   const distMeters = segIndex * SEG_LEN;
@@ -783,6 +867,10 @@ const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
   const isBridgeDominant = bridgeFactor > 0.45;
   const isParkDominant = !isBridgeDominant && parkFactor > 0.45;
   const buildingOffsetX = roadWidth * 0.5 + 2.3;
+  const isWet = weather === "rain";
+  const isNight = timeOfDay === "night";
+  const roadRoughness = isWet ? 0.24 : isNight ? 0.4 : 0.66;
+  const roadMetalness = isWet ? 0.55 : isNight ? 0.34 : 0.18;
 
   const wireGeos = useMemo(() => buildSaggingWireGeometries(roadWidth), [roadWidth]);
 
@@ -795,12 +883,40 @@ const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
             map={asphaltPbr?.map}
             roughnessMap={asphaltPbr?.roughnessMap}
             bumpMap={asphaltPbr?.bumpMap}
-            bumpScale={0.015}
-            color={isBridgeDominant ? "#3E434B" : isParkDominant ? "#252638" : "#2D2F34"}
-            roughness={0.85}
-            metalness={0.14}
+            bumpScale={0.018}
+            color={
+              isNight
+                ? isParkDominant
+                  ? "#1A1B2E"
+                  : "#212633"
+                : isBridgeDominant
+                  ? "#3A404B"
+                  : isParkDominant
+                    ? "#24263B"
+                    : "#2B2E36"
+            }
+            roughness={roadRoughness}
+            metalness={roadMetalness}
+            envMapIntensity={isWet ? 1.85 : isNight ? 1.35 : 0.9}
           />
         </mesh>
+
+        {/* Painted white forward lane arrows */}
+        {arrowTex && segIndex % 2 === 0 && (
+          <group position={[0, 0.019, -4]}>
+            {([-roadWidth * 0.24, roadWidth * 0.24] as const).map((ax, ai) => (
+              <mesh key={ai} rotation={[-Math.PI / 2, 0, 0]} position={[ax, 0, 0]}>
+                <planeGeometry args={[0.92, 2.5]} />
+                <meshBasicMaterial
+                  map={arrowTex}
+                  transparent
+                  opacity={isNight ? 0.65 : 0.55}
+                  depthWrite={false}
+                />
+              </mesh>
+            ))}
+          </group>
+        )}
 
         {/* Black-and-Yellow Striped Curbs + Paved Sidewalks */}
         <mesh position={[-(roadWidth * 0.5 + 0.18), 0.12, 0]}>
@@ -875,14 +991,15 @@ const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
         {!isBridgeDominant && !isParkDominant && (
           <group>
             <MunicipalRailings roadWidth={roadWidth} />
-            {highDetail && (
-              <CityFlyoverAndProps
-                roadWidth={roadWidth}
-                segIndex={segIndex}
-                hasFlyover={segIndex % 4 === 2}
-                hasBillboard={segIndex % 3 === 1}
-              />
-            )}
+            <CityFlyoverAndProps
+              roadWidth={roadWidth}
+              segIndex={segIndex}
+              hasFlyover={segIndex % 4 === 2}
+              hasBillboard={segIndex % 3 === 1}
+              timeOfDay={timeOfDay}
+              weather={weather}
+              highDetail={highDetail}
+            />
             <GaliBuilding
               side={-1}
               xPos={-(buildingOffsetX + 2.4)}
@@ -925,14 +1042,15 @@ const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
         {isParkDominant && (
           <>
             <ParkStreetSegment roadWidth={roadWidth} segIndex={segIndex} />
-            {highDetail && (
-              <CityFlyoverAndProps
-                roadWidth={roadWidth}
-                segIndex={segIndex}
-                hasFlyover={segIndex % 4 === 2}
-                hasBillboard={segIndex % 3 === 1}
-              />
-            )}
+            <CityFlyoverAndProps
+              roadWidth={roadWidth}
+              segIndex={segIndex}
+              hasFlyover={segIndex % 4 === 2}
+              hasBillboard={segIndex % 3 === 1}
+              timeOfDay={timeOfDay}
+              weather={weather}
+              highDetail={highDetail}
+            />
           </>
         )}
       </group>
@@ -957,27 +1075,237 @@ const WorldSegment: React.FC<{ segIndex: number; highDetail: boolean }> = ({
 };
 
 /**
- * Live 3D Checkered Starting Grid + Colorful Rival Autos behind player auto on Home screen
+ * Custom GLSL Vertical Gradient Sky Dome with Sun Disc Glow (Morning / Sunset / Night)
  */
-const StartingGridShowcase: React.FC<{ baseZ: number }> = ({ baseZ }) => {
+const SkyDome: React.FC<{
+  playerZRef: React.MutableRefObject<number>;
+  timeOfDay: TimeOfDay;
+  weather: WeatherId;
+}> = ({ playerZRef, timeOfDay, weather }) => {
+  const domeRef = useRef<THREE.Mesh>(null);
+  const uniforms = useMemo(
+    () => ({
+      uZenith: { value: new THREE.Color("#3D5A99") },
+      uHorizon: { value: new THREE.Color("#E8A87C") },
+      uSunColor: { value: new THREE.Color("#FFE4B5") },
+      uSunDir: { value: new THREE.Vector3(0.32, 0.22, -0.92).normalize() },
+      uSunStrength: { value: 1.0 },
+    }),
+    []
+  );
+
+  useFrame(() => {
+    if (domeRef.current) {
+      domeRef.current.position.set(0, 0, playerZRef.current);
+    }
+    const isRain = weather === "rain";
+    if (timeOfDay === "morning") {
+      uniforms.uZenith.value.set(isRain ? "#47607E" : "#2D6CB8");
+      uniforms.uHorizon.value.set(isRain ? "#94A3B8" : "#F3DEC0");
+      uniforms.uSunColor.value.set("#FFF7D6");
+      uniforms.uSunDir.value.set(0.38, 0.34, -0.86).normalize();
+      uniforms.uSunStrength.value = isRain ? 0.25 : 0.9;
+    } else if (timeOfDay === "night") {
+      uniforms.uZenith.value.set("#040612");
+      uniforms.uHorizon.value.set(isRain ? "#10172A" : "#1D1B3B");
+      uniforms.uSunColor.value.set("#6366F1");
+      uniforms.uSunDir.value.set(-0.25, 0.45, -0.85).normalize();
+      uniforms.uSunStrength.value = isRain ? 0.08 : 0.16;
+    } else {
+      // Iconic autorush.autos Sunset!
+      uniforms.uZenith.value.set(isRain ? "#313B5E" : "#446AA3");
+      uniforms.uHorizon.value.set(isRain ? "#7D6A7D" : "#EFA979");
+      uniforms.uSunColor.value.set("#FFD28A");
+      uniforms.uSunDir.value.set(0.28, 0.16, -0.94).normalize();
+      uniforms.uSunStrength.value = isRain ? 0.2 : 1.05;
+    }
+  });
+
+  return (
+    <mesh ref={domeRef} scale={[260, 260, 260]}>
+      <sphereGeometry args={[1, 24, 16]} />
+      <shaderMaterial
+        side={THREE.BackSide}
+        depthWrite={false}
+        fog={false}
+        uniforms={uniforms}
+        vertexShader={`
+          varying vec3 vWorldDir;
+          void main() {
+            vWorldDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `}
+        fragmentShader={`
+          uniform vec3 uZenith;
+          uniform vec3 uHorizon;
+          uniform vec3 uSunColor;
+          uniform vec3 uSunDir;
+          uniform float uSunStrength;
+          varying vec3 vWorldDir;
+          void main() {
+            float h = clamp(vWorldDir.y * 1.15 + 0.08, 0.0, 1.0);
+            vec3 col = mix(uHorizon, uZenith, pow(h, 0.62));
+            float sunDot = max(dot(normalize(vWorldDir), uSunDir), 0.0);
+            float halo = pow(sunDot, 10.0) * 0.45 * uSunStrength;
+            float disc = smoothstep(0.992, 0.997, sunDot) * 1.35 * uSunStrength;
+            col += uSunColor * (halo + disc);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `}
+      />
+    </mesh>
+  );
+};
+
+/**
+ * Diagonal Falling 3D Rain Streaks (matching autorush.autos Night/Rain screenshot!)
+ */
+const RainStreaks: React.FC<{ playerZRef: React.MutableRefObject<number> }> = ({
+  playerZRef,
+}) => {
+  const rainRef = useRef<THREE.InstancedMesh>(null);
+  const count = 170;
+  const drops = useMemo(
+    () =>
+      Array.from({ length: count }, (_, i) => ({
+        x: (seededRand(i * 11 + 1) - 0.5) * 34,
+        y: seededRand(i * 13 + 2) * 18,
+        zOff: -seededRand(i * 17 + 3) * 42 + 6,
+        speed: 22 + seededRand(i * 19 + 4) * 14,
+        len: 0.9 + seededRand(i * 23 + 5) * 1.4,
+      })),
+    []
+  );
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+
+  useFrame((_, rawDelta) => {
+    const mesh = rainRef.current;
+    if (!mesh) return;
+    const dt = Math.min(0.05, rawDelta);
+    const pz = playerZRef.current;
+    for (let i = 0; i < count; i++) {
+      const d = drops[i];
+      d.y -= d.speed * dt;
+      d.x -= 2.6 * dt;
+      if (d.y < -0.5) {
+        d.y = 16 + Math.random() * 4;
+        d.x = (Math.random() - 0.5) * 34;
+      }
+      dummy.position.set(d.x, d.y, pz + d.zOff);
+      dummy.rotation.set(0.18, 0, -0.14);
+      dummy.scale.set(1, d.len, 1);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  });
+
+  return (
+    <instancedMesh ref={rainRef} args={[undefined, undefined, count]} frustumCulled={false}>
+      <boxGeometry args={[0.025, 1.0, 0.025]} />
+      <meshBasicMaterial
+        color="#DBEAFE"
+        transparent
+        opacity={0.42}
+        depthWrite={false}
+      />
+    </instancedMesh>
+  );
+};
+
+/**
+ * Overhead Checkered "KOLKATA GRAND PRIX" Start/Finish Arch + Live Grid Autos
+ */
+const StartingGridShowcase: React.FC<{ baseZ: number; phase: GamePhase; timeOfDay: TimeOfDay }> = ({
+  baseZ,
+  phase,
+  timeOfDay,
+}) => {
   const gridTex = useMemo(
     () => (typeof document === "undefined" ? null : getCheckeredGridTexture()),
     []
   );
+  const bannerTex = useMemo(
+    () =>
+      typeof document === "undefined"
+        ? null
+        : getStartArchBannerTexture("KOLKATA GRAND PRIX"),
+    []
+  );
+  const haloTex = useMemo(
+    () => (typeof document === "undefined" ? null : getHaloSpriteTexture()),
+    []
+  );
   const dist = Math.max(0, -baseZ);
   const { elevation, slopePitch, roadWidth } = getZoneStateAtDistance(dist);
+  const pillarX = roadWidth * 0.5 + 1.05;
+  const isNight = timeOfDay === "night";
 
   return (
     <group position={[0, elevation, baseZ]} rotation={[slopePitch, 0, 0]}>
+      {/* Checkered Start/Finish Line on Asphalt */}
       {gridTex && (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, -1.6]}>
-          <planeGeometry args={[roadWidth * 0.92, 2.1]} />
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.022, -2.6]}>
+          <planeGeometry args={[roadWidth * 0.96, 2.25]} />
           <meshBasicMaterial map={gridTex} />
         </mesh>
       )}
-      <RivalGridAuto autoId="park-street-rani" position={[-2.1, 0, 3.6]} />
-      <RivalGridAuto autoId="howrah-express" position={[2.2, 0, 4.1]} />
-      <RivalGridAuto autoId="shyambazar-shakti" position={[-0.2, 0, 7.2]} />
+
+      {/* Iconic Overhead "KOLKATA GRAND PRIX" Arch (visible on Home & Race Start!) */}
+      <group position={[0, 0, -2.6]}>
+        {([-1, 1] as const).map((side) => (
+          <group key={side} position={[side * pillarX, 0, 0]}>
+            <mesh position={[0, 0.25, 0]} castShadow>
+              <boxGeometry args={[1.05, 0.5, 1.05]} />
+              <meshStandardMaterial color="#1F2937" roughness={0.85} />
+            </mesh>
+            <mesh position={[0, 3.05, 0]} castShadow>
+              <boxGeometry args={[0.72, 5.6, 0.72]} />
+              <meshStandardMaterial color={isNight ? "#475569" : "#9CA3AF"} roughness={0.78} />
+            </mesh>
+          </group>
+        ))}
+
+        {/* Pink-to-Orange Checkered Arch Banner */}
+        <mesh position={[0, 5.25, 0]}>
+          <boxGeometry args={[pillarX * 2 + 0.9, 1.85, 0.34]} />
+          <meshStandardMaterial
+            map={bannerTex ?? undefined}
+            emissive="#FF8A3D"
+            emissiveMap={bannerTex ?? undefined}
+            emissiveIntensity={isNight ? 0.85 : 0.38}
+            roughness={0.35}
+          />
+        </mesh>
+
+        {/* Warm glowing soffit lights underneath arch */}
+        {[-3.4, -1.7, 0, 1.7, 3.4].map((lx, i) => (
+          <group key={i} position={[lx, 4.24, 0.12]}>
+            <mesh>
+              <sphereGeometry args={[0.11, 8, 8]} />
+              <meshStandardMaterial color="#FFFBEB" emissive="#FDE68A" emissiveIntensity={4.0} />
+            </mesh>
+            <sprite scale={[2.2, 2.2, 1]}>
+              <spriteMaterial
+                map={haloTex ?? undefined}
+                transparent
+                opacity={isNight ? 0.72 : 0.4}
+                blending={THREE.AdditiveBlending}
+                depthWrite={false}
+              />
+            </sprite>
+          </group>
+        ))}
+      </group>
+
+      {phase === "menu" && (
+        <>
+          <RivalGridAuto autoId="park-street-rani" position={[-2.1, 0, 3.6]} />
+          <RivalGridAuto autoId="howrah-express" position={[2.2, 0, 4.1]} />
+          <RivalGridAuto autoId="shyambazar-shakti" position={[-0.2, 0, 7.2]} />
+        </>
+      )}
     </group>
   );
 };
@@ -987,12 +1315,22 @@ export const KolkataEnvironment: React.FC<KolkataEnvironmentProps> = ({
   phase,
   skyLighting,
   highDetail,
+  timeOfDay,
+  weather,
   gridBaseZ,
 }) => {
   const [baseSeg, setBaseSeg] = React.useState(0);
   const sunRef = useRef<THREE.DirectionalLight>(null);
 
-  useFrame(({ scene }) => {
+  useFrame(({ scene, gl }) => {
+    gl.toneMappingExposure =
+      timeOfDay === "night"
+        ? weather === "rain"
+          ? 1.24
+          : 1.18
+        : timeOfDay === "morning"
+          ? 1.06
+          : 1.12;
     const dist = Math.max(0, -playerZRef.current);
     const currentSeg = Math.floor(dist / SEG_LEN);
     if (currentSeg !== baseSeg) {
@@ -1000,34 +1338,43 @@ export const KolkataEnvironment: React.FC<KolkataEnvironmentProps> = ({
     }
 
     const { bridgeFactor, parkFactor, elevation } = getZoneStateAtDistance(dist);
+    const isRain = weather === "rain";
 
-    const galiSky = new THREE.Color("#7FA1CE");
-    const bridgeSky = new THREE.Color("#748CB8");
-    const parkSky = new THREE.Color("#4F4E7B");
+    const horizonColor =
+      timeOfDay === "morning"
+        ? new THREE.Color(isRain ? "#94A3B8" : "#EBDCB9")
+        : timeOfDay === "night"
+          ? new THREE.Color(isRain ? "#0D1322" : "#181834")
+          : new THREE.Color(isRain ? "#75667B" : "#E5A57E").lerp(
+              new THREE.Color("#8B74A6"),
+              Math.min(1, bridgeFactor * 0.35 + parkFactor * 0.72)
+            );
 
-    const skyColor = galiSky
-      .clone()
-      .lerp(bridgeSky, bridgeFactor)
-      .lerp(parkSky, parkFactor);
-
-    scene.background = skyColor;
+    scene.background = horizonColor;
     if (scene.fog instanceof THREE.FogExp2) {
-      // Warm golden-hour peach-violet horizon fog so dark asphalt & rivals pop
-      const horizonFog = new THREE.Color("#E2AC98").lerp(
-        new THREE.Color("#8B74A6"),
-        Math.min(1, bridgeFactor * 0.45 + parkFactor * 0.85)
-      );
-      scene.fog.color.copy(horizonFog);
-      scene.fog.density = 0.0056 - bridgeFactor * 0.001;
+      scene.fog.color.copy(horizonColor);
+      scene.fog.density =
+        (isRain ? 0.0082 : timeOfDay === "night" ? 0.0068 : 0.005) - bridgeFactor * 0.0008;
     }
 
     if (sunRef.current) {
-      sunRef.current.position.set(22, elevation + 32, playerZRef.current - 16);
-      sunRef.current.color
-        .set("#FFE3B3")
-        .lerp(new THREE.Color("#FFD5A1"), bridgeFactor * 0.5)
-        .lerp(new THREE.Color("#F9A8D4"), parkFactor * 0.35);
-      sunRef.current.intensity = 1.98 - parkFactor * 0.3;
+      sunRef.current.position.set(
+        timeOfDay === "night" ? -18 : 22,
+        elevation + (timeOfDay === "morning" ? 38 : 26),
+        playerZRef.current - 16
+      );
+      if (timeOfDay === "morning") {
+        sunRef.current.color.set(isRain ? "#CBD5E1" : "#FFF3D6");
+        sunRef.current.intensity = isRain ? 1.4 : 2.3;
+      } else if (timeOfDay === "night") {
+        sunRef.current.color.set("#818CF8");
+        sunRef.current.intensity = isRain ? 0.75 : 0.95;
+      } else {
+        sunRef.current.color
+          .set(isRain ? "#D6C5D0" : "#FFD5A1")
+          .lerp(new THREE.Color("#F9A8D4"), parkFactor * 0.25);
+        sunRef.current.intensity = isRain ? 1.35 : 2.15;
+      }
     }
   });
 
@@ -1036,51 +1383,71 @@ export const KolkataEnvironment: React.FC<KolkataEnvironmentProps> = ({
     return Array.from({ length: TOTAL_POOL }, (_, i) => start + i);
   }, [baseSeg]);
 
+  const isNight = timeOfDay === "night";
+
   return (
     <>
+      <SkyDome playerZRef={playerZRef} timeOfDay={timeOfDay} weather={weather} />
+      {weather === "rain" && <RainStreaks playerZRef={playerZRef} />}
+
       {skyLighting && (
         <Environment resolution={128}>
           <Lightformer
             form="rect"
-            intensity={2.2}
-            color="#FFB830"
+            intensity={isNight ? 1.6 : 2.6}
+            color={timeOfDay === "morning" ? "#FFFBEB" : isNight ? "#3B82F6" : "#FFB830"}
             position={[0, 10, -10]}
-            scale={[20, 6, 1]}
+            scale={[24, 8, 1]}
           />
           <Lightformer
             form="rect"
-            intensity={1.5}
+            intensity={isNight ? 2.2 : 1.4}
             color="#00E5B4"
             position={[-14, 4, 0]}
             scale={[10, 4, 1]}
           />
           <Lightformer
             form="rect"
-            intensity={1.4}
+            intensity={isNight ? 2.8 : 1.6}
             color="#FF2E93"
             position={[14, 4, 0]}
             scale={[10, 4, 1]}
           />
         </Environment>
       )}
-      <ambientLight intensity={0.7} color="#FFE9CC" />
+      <ambientLight
+        intensity={isNight ? 0.42 : weather === "rain" ? 0.58 : 0.72}
+        color={isNight ? "#94A3B8" : timeOfDay === "morning" ? "#F8FAFC" : "#FFE9CC"}
+      />
       <directionalLight
         ref={sunRef}
         position={[20, 28, -16]}
-        intensity={1.6}
-        color="#FFD08A"
+        intensity={isNight ? 0.9 : 2.1}
+        color={isNight ? "#818CF8" : "#FFD08A"}
         castShadow={highDetail}
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
       />
-      <hemisphereLight args={["#FCD39C", "#27272A", 0.55]} />
-      <fogExp2 attach="fog" args={["#D89A5B", 0.008]} />
+      <hemisphereLight
+        args={[
+          isNight ? "#312E81" : timeOfDay === "morning" ? "#BAE6FD" : "#FCD39C",
+          isNight ? "#0F172A" : "#27272A",
+          isNight ? 0.45 : 0.65,
+        ]}
+      />
+      <fogExp2 attach="fog" args={[isNight ? "#181834" : "#E5A57E", 0.0055]} />
 
       <group>
         {segmentIndices.map((idx) => (
-          <WorldSegment key={idx} segIndex={idx} highDetail={highDetail} />
+          <WorldSegment
+            key={idx}
+            segIndex={idx}
+            highDetail={highDetail}
+            timeOfDay={timeOfDay}
+            weather={weather}
+          />
         ))}
-        {phase === "menu" && <StartingGridShowcase baseZ={gridBaseZ} />}
+        <StartingGridShowcase baseZ={gridBaseZ} phase={phase} timeOfDay={timeOfDay} />
       </group>
     </>
   );

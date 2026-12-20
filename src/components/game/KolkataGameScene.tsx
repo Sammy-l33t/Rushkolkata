@@ -29,6 +29,8 @@ import {
   InputState,
   MiniMapPoliceMarker,
   ObstacleKind,
+  TimeOfDay,
+  WeatherId,
   ZoneId,
 } from "@/types/game";
 import { KolkataEnvironment } from "./KolkataEnvironment";
@@ -44,6 +46,9 @@ interface InnerWorldProps {
   autoSwapNonce: number;
   trackSpec: TrackSpec;
   difficulty: DifficultyId;
+  timeOfDay: TimeOfDay;
+  weather: WeatherId;
+  totalLaps: number;
   upgrades: UpgradeLevels;
   settings: GameSettings;
   bestFareInr: number;
@@ -135,6 +140,9 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
   autoSwapNonce,
   trackSpec,
   difficulty,
+  timeOfDay,
+  weather,
+  totalLaps,
   upgrades,
   settings,
   bestFareInr,
@@ -149,7 +157,7 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
 
   const maxArmour = autoSpec.stats.armour >= 85 ? 3 : 2;
   const targetTimeSec = Math.round(
-    (trackSpec.lapLengthMeters * trackSpec.defaultLaps) / 22.5
+    (trackSpec.lapLengthMeters * totalLaps) / 22.5
   );
 
   const playerVisualRef = useRef<PlayerAutoVisualRef>({
@@ -162,6 +170,9 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     isBoosting: false,
     isBraking: false,
     isDrifting: false,
+    isFiring: false,
+    throttleRatio: 0.25,
+    isWetOrNight: timeOfDay === "night" || weather === "rain",
     hornPulse: 0,
     showcaseSpin: 0,
   });
@@ -357,15 +368,19 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         isBoosting: false,
         isBraking: false,
         isDrifting: false,
+        isFiring: false,
+        throttleRatio: 0.35,
+        isWetOrNight: timeOfDay === "night" || weather === "rain",
         hornPulse: 0,
       };
 
       const t = state.clock.elapsedTime;
-      const orbitX = Math.sin(t * 0.42) * 1.45 - 0.85;
-      const orbitY = s.y + 1.95 + Math.sin(t * 0.65) * 0.12;
-      const orbitZ = s.z - 4.35 + Math.cos(t * 0.38) * 0.3;
+      // Frame auto right-center facing forward under the KOLKATA GRAND PRIX arch
+      const orbitX = -2.15 + Math.sin(t * 0.35) * 0.75;
+      const orbitY = s.y + 1.85 + Math.sin(t * 0.55) * 0.1;
+      const orbitZ = s.z + 4.45 + Math.cos(t * 0.32) * 0.28;
       cam.position.set(orbitX, orbitY, orbitZ);
-      cam.lookAt(0, s.y + 0.72, s.z + 0.45);
+      cam.lookAt(0.15, s.y + 1.15, s.z - 5.5);
       if (cam instanceof THREE.PerspectiveCamera) {
         cam.fov = 52;
         cam.updateProjectionMatrix();
@@ -431,7 +446,7 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
           coinsEarned: 0,
           distanceKm: 0,
           lap: 1,
-          totalLaps: trackSpec.defaultLaps,
+          totalLaps,
           lapTimeSec: 0,
           targetTimeSec,
           racePosition: 8,
@@ -456,6 +471,8 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
           isBoosting: false,
           isBraking: false,
           isDrifting: false,
+          isFiring: false,
+          throttleRatio: 0.2,
           crosswindForce: 0,
           hornStyleCount: 0,
           nearMissCount: 0,
@@ -1152,6 +1169,13 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     s.policeFlash = Math.max(0, s.policeFlash - delta * 1.15);
     s.cameraShake = Math.max(0, s.cameraShake - delta * 2.5);
 
+    const throttleRatioVal = THREE.MathUtils.clamp(
+      (s.speed - GAME_CONSTANTS.BRAKE_SPEED) /
+        (GAME_CONSTANTS.BOOST_SPEED - GAME_CONSTANTS.BRAKE_SPEED),
+      0.08,
+      1
+    );
+
     playerVisualRef.current = {
       ...playerVisualRef.current,
       x: s.x,
@@ -1163,6 +1187,9 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       isBoosting: wantsGas || usingNitro,
       isBraking: input.brake,
       isDrifting: input.drift,
+      isFiring: input.firePressed && s.fireAmmo > 0,
+      throttleRatio: throttleRatioVal,
+      isWetOrNight: timeOfDay === "night" || weather === "rain",
     };
 
     const camOffsets = {
@@ -1204,9 +1231,9 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     }
 
     // Lap computation, Real 8-Racer Position & 6-Gear RPM
-    const totalTrackMeters = trackSpec.lapLengthMeters * trackSpec.defaultLaps;
+    const totalTrackMeters = trackSpec.lapLengthMeters * totalLaps;
     const currentLap = Math.min(
-      trackSpec.defaultLaps,
+      totalLaps,
       Math.floor(s.tripMeters / trackSpec.lapLengthMeters) + 1
     );
     const raceFinished = s.tripMeters >= totalTrackMeters;
@@ -1254,7 +1281,7 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         coinsEarned: 0,
         distanceKm: distKm,
         lap: currentLap,
-        totalLaps: trackSpec.defaultLaps,
+        totalLaps,
         lapTimeSec: s.elapsedRaceSec,
         targetTimeSec,
         racePosition,
@@ -1279,6 +1306,8 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         isBoosting: wantsGas || usingNitro,
         isBraking: input.brake,
         isDrifting: input.drift,
+        isFiring: input.firePressed && s.fireAmmo > 0,
+        throttleRatio: throttleRatioVal,
         crosswindForce: crosswind,
         hornStyleCount: s.hornStyleCount,
         nearMissCount: s.nearMissCount,
@@ -1326,6 +1355,8 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         phase={phase}
         skyLighting={settings.skyLighting}
         highDetail={settings.highDetail}
+        timeOfDay={timeOfDay}
+        weather={weather}
         gridBaseZ={-trackSpec.startDistanceMeters}
       />
       <PlayerAuto visualRef={playerVisualRef} autoSpec={autoSpec} />
@@ -1347,6 +1378,9 @@ interface KolkataGameSceneProps {
   autoSwapNonce: number;
   trackSpec: TrackSpec;
   difficulty: DifficultyId;
+  timeOfDay: TimeOfDay;
+  weather: WeatherId;
+  totalLaps: number;
   upgrades: UpgradeLevels;
   settings: GameSettings;
   runKey: number;
@@ -1366,6 +1400,9 @@ export const KolkataGameScene: React.FC<KolkataGameSceneProps> = ({
   autoSwapNonce,
   trackSpec,
   difficulty,
+  timeOfDay,
+  weather,
+  totalLaps,
   upgrades,
   settings,
   runKey,
@@ -1380,12 +1417,17 @@ export const KolkataGameScene: React.FC<KolkataGameSceneProps> = ({
     <Canvas
       shadows={settings.highDetail}
       dpr={settings.highDetail ? [1, 2] : [1, 1.25]}
-      camera={{ position: [-0.85, 2.0, -4.3], fov: 52, near: 0.2, far: 280 }}
+      camera={{ position: [-2.1, 1.9, 4.4], fov: 54, near: 0.2, far: 300 }}
+      gl={{
+        antialias: true,
+        toneMapping: THREE.ACESFilmicToneMapping,
+        toneMappingExposure: timeOfDay === "night" ? 1.18 : 1.08,
+      }}
       onCreated={() => onSceneReady()}
       className="block h-full w-full"
     >
       <InnerWorld
-        key={`${runKey}-${trackSpec.id}`}
+        key={`${runKey}-${trackSpec.id}-${totalLaps}`}
         phase={phase}
         isPaused={isPaused}
         startCountdown={startCountdown}
@@ -1393,6 +1435,9 @@ export const KolkataGameScene: React.FC<KolkataGameSceneProps> = ({
         autoSwapNonce={autoSwapNonce}
         trackSpec={trackSpec}
         difficulty={difficulty}
+        timeOfDay={timeOfDay}
+        weather={weather}
+        totalLaps={totalLaps}
         upgrades={upgrades}
         settings={settings}
         bestFareInr={bestFareInr}

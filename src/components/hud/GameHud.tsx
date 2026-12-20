@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  CloudRain,
   Crosshair,
   Flag,
   Flame,
@@ -24,11 +25,13 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   Star,
+  Sun,
   Trophy,
   Undo2,
   VolumeX,
   Wind,
   Wrench,
+  X,
   Zap,
 } from "lucide-react";
 import { AutoSpec, KOLKATA_AUTOS } from "@/data/autos";
@@ -40,7 +43,9 @@ import {
   HudSnapshot,
   RaceSubPhase,
   RouteStageId,
+  TimeOfDay,
   TrackId,
+  WeatherId,
 } from "@/types/game";
 
 interface GameHudProps {
@@ -57,6 +62,9 @@ interface GameHudProps {
   selectedTrack: TrackSpec;
   trackStars: Record<TrackId, number>;
   difficulty: DifficultyId;
+  timeOfDay: TimeOfDay;
+  weather: WeatherId;
+  selectedLaps: 1 | 3 | 5;
   activeTab: HomeTab;
   missionsCompletedCount: number;
   missionsTotalCount: number;
@@ -65,6 +73,9 @@ interface GameHudProps {
   onCycleAuto: (dir: -1 | 1) => void;
   onSelectTrack: (id: TrackId) => void;
   onSelectDifficulty: (diff: DifficultyId) => void;
+  onSelectTimeOfDay: (time: TimeOfDay) => void;
+  onSelectWeather: (weather: WeatherId) => void;
+  onSelectLaps: (laps: 1 | 3 | 5) => void;
   onOpenDailyCheckIn: () => void;
   onOpenSettings: () => void;
   onCycleCamera: () => void;
@@ -235,74 +246,148 @@ const TinyLapMap: React.FC<{ hud: HudSnapshot }> = ({ hud }) => {
 };
 
 /**
- * Left Telemetry Widget: Speedometer + Gear (1-6) + Curved RPM Arc Bar
+ * Floating Telemetry Widget matching autorush.autos (Rank badge + bold km/h + green armour bar)
  */
 const LeftTelemetryWidget: React.FC<{ hud: HudSnapshot }> = ({ hud }) => {
-  const radius = 32;
-  const startAngle = -140;
-  const endAngle = 40;
-  const totalSpan = endAngle - startAngle;
-  const activeSpan = totalSpan * Math.max(0.06, Math.min(1, hud.rpmRatio));
-
-  const polarToCartesian = (cx: number, cy: number, r: number, deg: number) => {
-    const rad = ((deg - 90) * Math.PI) / 180;
-    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-  };
-
-  const describeArc = (cx: number, cy: number, r: number, a0: number, a1: number) => {
-    const start = polarToCartesian(cx, cy, r, a1);
-    const end = polarToCartesian(cx, cy, r, a0);
-    const largeArc = a1 - a0 <= 180 ? "0" : "1";
-    return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 0 ${end.x} ${end.y}`;
-  };
+  const armourPct = Math.max(0, Math.min(100, (hud.armourLeft / Math.max(1, hud.maxArmour)) * 100));
 
   return (
-    <div className="pointer-events-none fixed top-1/2 left-3 z-20 -translate-y-4 select-none sm:left-7">
-      <div className="relative flex items-center gap-2">
-        <svg viewBox="0 0 82 82" className="h-24 w-24 overflow-visible sm:h-28 sm:w-28">
-          <path
-            d={describeArc(41, 41, radius, startAngle, endAngle)}
-            fill="none"
-            stroke="rgba(15, 23, 42, 0.78)"
-            strokeWidth="8"
-            strokeLinecap="round"
-          />
-          <path
-            d={describeArc(41, 41, radius, startAngle, startAngle + activeSpan)}
-            fill="none"
-            stroke={hud.rpmRatio > 0.85 ? "#FF4D8D" : "#00E5B4"}
-            strokeWidth="6"
-            strokeLinecap="round"
-          />
-        </svg>
+    <div className="pointer-events-none fixed bottom-28 left-4 z-20 flex flex-col items-center select-none sm:bottom-32 sm:left-24 md:left-[26%]">
+      <div className="flex items-center gap-1.5">
+        <span className="logo-stroke-shadow font-display text-2xl font-bold italic leading-none text-[#FF4D6D] sm:text-3xl">
+          {hud.racePosition}
+        </span>
+        <span className="rounded border border-white/25 bg-[#0D0F22]/85 px-1.5 py-0.5 font-display text-[10px] font-bold text-[#FFD94A]">
+          G{hud.gear}
+        </span>
+      </div>
+      <div className="hud-text-shadow -mt-0.5 font-display text-4xl font-bold italic leading-none text-white tabular-nums sm:text-5xl">
+        {hud.speedKmh}
+      </div>
+      <div className="hud-text-shadow -mt-0.5 font-display text-xs font-bold tracking-wider text-zinc-100">
+        km/h
+      </div>
+      {/* Green Armour Bar */}
+      <div className="mt-1.5 h-2.5 w-24 overflow-hidden rounded-full border-2 border-zinc-950 bg-zinc-900/90 shadow-md">
+        <div
+          className={`h-full rounded-full transition-[width] duration-150 ${
+            armourPct > 50
+              ? "bg-gradient-to-r from-[#22C55E] to-[#4ADE80]"
+              : armourPct > 25
+                ? "bg-[#FACC15]"
+                : "bg-[#EF4444]"
+          }`}
+          style={{ width: `${armourPct}%` }}
+        />
+      </div>
+    </div>
+  );
+};
 
-        <div className="absolute inset-0 flex flex-col items-center justify-center pl-2 pt-2">
-          <div className="flex items-center gap-1">
-            <span className="rounded bg-[#FF5E3A] px-1.5 font-display text-[10px] font-bold text-white">
-              G{hud.gear}
+/**
+ * Circular N2O / FIRE / DRIFT Arcade Corner Gauges (matching autorush.autos)
+ */
+const ArcadeCornerGauges: React.FC<{
+  hud: HudSnapshot;
+  onTouchInput: GameHudProps["onTouchInput"];
+}> = ({ hud, onTouchInput }) => {
+  const n2oCirc = 2 * Math.PI * 26;
+  const n2oOffset = n2oCirc * (1 - hud.nitroCharge / 100);
+  const n2oReady = hud.nitroCharge >= 12;
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-3 z-20 hidden items-end justify-between px-4 md:flex sm:px-6">
+      {/* Bottom-Left: N2O Ring + FIRE Ring */}
+      <div className="pointer-events-auto flex items-end gap-3.5">
+        <div className="flex flex-col items-center gap-1">
+          <button
+            type="button"
+            onPointerDown={() => onTouchInput("horn", true)}
+            onPointerUp={() => onTouchInput("horn", false)}
+            onPointerLeave={() => onTouchInput("horn", false)}
+            className="relative flex h-16 w-16 items-center justify-center rounded-full bg-[#0D0F22]/75 shadow-lg backdrop-blur-sm transition-transform active:scale-95"
+          >
+            <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90">
+              <circle
+                cx="32"
+                cy="32"
+                r="26"
+                fill="none"
+                stroke="rgba(255,255,255,0.22)"
+                strokeWidth="5"
+              />
+              <circle
+                cx="32"
+                cy="32"
+                r="26"
+                fill="none"
+                stroke={hud.isBoosting ? "#00E5B4" : n2oReady ? "#38BDF8" : "#94A3B8"}
+                strokeWidth="5"
+                strokeLinecap="round"
+                strokeDasharray={n2oCirc}
+                strokeDashoffset={n2oOffset}
+              />
+            </svg>
+            <span
+              className={`absolute font-display text-sm font-bold italic ${
+                n2oReady ? "text-[#00E5B4]" : "text-zinc-400"
+              }`}
+            >
+              N<sub>2</sub>O
             </span>
-          </div>
-          <div className="logo-stroke-shadow font-display text-3xl font-bold italic leading-none text-white tabular-nums sm:text-4xl">
-            {hud.speedKmh}
-          </div>
-          <div className="logo-stroke-shadow font-display text-[10px] font-bold text-zinc-100">
-            km/h
-          </div>
+          </button>
+          <span className="hud-text-shadow font-display text-[10px] font-bold tracking-widest text-zinc-200">
+            SPACE
+          </span>
+        </div>
+
+        <div className="flex flex-col items-center gap-1">
+          <button
+            type="button"
+            onPointerDown={() => onTouchInput("fire", true)}
+            onPointerUp={() => onTouchInput("fire", false)}
+            onPointerLeave={() => onTouchInput("fire", false)}
+            className={`relative flex h-16 w-16 items-center justify-center rounded-full border-[3px] shadow-lg transition-all active:scale-95 ${
+              hud.isFiring
+                ? "scale-105 border-[#FFD94A] bg-[#EF4444] shadow-[0_0_24px_rgba(255,94,58,0.9)]"
+                : hud.fireAmmo > 0
+                  ? "border-[#FF8A3D] bg-[#EF4444]/85 shadow-[0_0_14px_rgba(255,94,58,0.45)]"
+                  : "border-zinc-500 bg-zinc-900/80"
+            }`}
+          >
+            <div className="flex flex-col items-center justify-center leading-none text-white">
+              <Crosshair className="h-5 w-5" />
+              <span className="mt-0.5 font-display text-[10px] font-bold italic">
+                FIRE ({hud.fireAmmo})
+              </span>
+            </div>
+          </button>
+          <span className="hud-text-shadow font-display text-[10px] font-bold tracking-widest text-zinc-200">
+            F
+          </span>
         </div>
       </div>
 
-      {/* N2O & Fire Ammo Bars */}
-      <div className="-mt-1 ml-2 w-24 space-y-1">
-        <div className="h-2 w-full overflow-hidden rounded-full border border-zinc-900 bg-zinc-950/85 p-0.5">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-[#22C55E] to-[#00E5B4] transition-[width] duration-100"
-            style={{ width: `${hud.nitroCharge}%` }}
-          />
-        </div>
-        <div className="flex items-center justify-between px-0.5 font-mono text-[10px] font-bold text-zinc-100">
-          <span className="text-[#00E5B4]">N2O {hud.nitroCharge}%</span>
-          <span className="text-[#FFB830]">F:{hud.fireAmmo}</span>
-        </div>
+      {/* Bottom-Right: Dashed Golden DRIFT Ring */}
+      <div className="pointer-events-auto flex flex-col items-center gap-1">
+        <button
+          type="button"
+          onPointerDown={() => onTouchInput("drift", true)}
+          onPointerUp={() => onTouchInput("drift", false)}
+          onPointerLeave={() => onTouchInput("drift", false)}
+          className={`relative flex h-16 w-16 items-center justify-center rounded-full border-[3px] border-dashed bg-[#0D0F22]/75 shadow-lg backdrop-blur-sm transition-all active:scale-95 ${
+            hud.isDrifting
+              ? "scale-105 border-[#FFD94A] bg-[#FF8A3D]/25 shadow-[0_0_22px_rgba(255,217,74,0.85)]"
+              : "border-[#FDE047]/80"
+          }`}
+        >
+          <span className="rounded bg-[#FFD94A] px-2 py-0.5 font-display text-xs font-bold italic text-zinc-950 shadow">
+            DRIFT
+          </span>
+        </button>
+        <span className="hud-text-shadow font-display text-[10px] font-bold tracking-widest text-zinc-200">
+          SHIFT
+        </span>
       </div>
     </div>
   );
@@ -382,6 +467,9 @@ export const GameHud: React.FC<GameHudProps> = ({
   selectedTrack,
   trackStars,
   difficulty,
+  timeOfDay,
+  weather,
+  selectedLaps,
   activeTab,
   missionsCompletedCount,
   missionsTotalCount,
@@ -390,6 +478,9 @@ export const GameHud: React.FC<GameHudProps> = ({
   onCycleAuto,
   onSelectTrack,
   onSelectDifficulty,
+  onSelectTimeOfDay,
+  onSelectWeather,
+  onSelectLaps,
   onOpenDailyCheckIn,
   onOpenSettings,
   onCycleCamera,
@@ -475,13 +566,33 @@ export const GameHud: React.FC<GameHudProps> = ({
               <div className="truncate font-display text-base font-bold tracking-wider text-[#FFD94A] uppercase sm:text-lg">
                 {selectedAuto.name}
               </div>
-              <div className="mt-0.5 flex items-center justify-center gap-2 text-[11px]">
+              <div className="mt-1 flex items-center justify-center gap-2 text-[11px]">
                 <span className="rounded border border-white/20 bg-white/10 px-1.5 py-0.5 font-display font-bold text-zinc-200">
                   {selectedAuto.classTag}
                 </span>
                 <span className="font-mono text-[#00E5B4]">
                   {selectedAutoIndex + 1}/{KOLKATA_AUTOS.length}
                 </span>
+              </div>
+              <div className="mt-1.5 hidden grid-cols-2 gap-x-3 gap-y-1 px-1 sm:grid">
+                {[
+                  { label: "SPD", val: selectedAuto.stats.topSpeed },
+                  { label: "ACC", val: selectedAuto.stats.acceleration },
+                  { label: "HND", val: selectedAuto.stats.handling },
+                  { label: "ARM", val: selectedAuto.stats.armour },
+                ].map((st) => (
+                  <div key={st.label} className="flex items-center gap-1.5">
+                    <span className="w-7 text-left font-display text-[9px] font-bold tracking-wider text-zinc-400">
+                      {st.label}
+                    </span>
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#FF4D8D] to-[#FFD94A]"
+                        style={{ width: `${st.val}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -585,35 +696,136 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
 
           {setupOpen && (
-            <div className="pointer-events-auto glass-indigo w-full max-w-2xl rounded-2xl p-3">
-              <div className="mb-2 flex items-center justify-between text-xs">
-                <span className="font-display font-bold tracking-wider text-[#FFB830] uppercase">
-                  RACE DIFFICULTY
-                </span>
-                <span className="text-[11px] text-zinc-400">{diffConfig.description}</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {(["easy", "mid", "hard"] as DifficultyId[]).map((dId) => {
-                  const cfg = DIFFICULTY_PRESETS[dId];
-                  const active = difficulty === dId;
-                  return (
-                    <button
-                      key={dId}
-                      type="button"
-                      onClick={() => onSelectDifficulty(dId)}
-                      className={`rounded-xl border px-3 py-2 text-center transition-all ${
-                        active
-                          ? "arcade-pill-gradient border-transparent text-white shadow"
-                          : "border-white/15 bg-[#080A18] text-zinc-300 hover:border-white/35"
-                      }`}
-                    >
-                      <div className="font-display text-xs font-bold">{cfg.label}</div>
-                      <div className="font-mono text-[10px] opacity-85">
-                        {cfg.trafficSpeedScale}× pace
-                      </div>
-                    </button>
-                  );
-                })}
+            <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
+              <div className="autorush-card relative w-full max-w-md rounded-3xl p-6">
+                <button
+                  type="button"
+                  onClick={() => setSetupOpen(false)}
+                  aria-label="Close race setup"
+                  className="absolute top-4 right-4 flex h-9 w-9 items-center justify-center rounded-full border border-white/30 bg-[#0D0B1F] text-zinc-200 hover:border-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+
+                <h3 className="logo-stroke-shadow font-display text-3xl font-bold italic tracking-wider text-[#FFD94A] uppercase">
+                  RACE SETUP
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-300">Choose how you race.</p>
+
+                <div className="mt-5 space-y-3">
+                  {/* LAPS */}
+                  <div className="flex items-center gap-3">
+                    <span className="w-20 font-display text-xs font-bold tracking-wider text-zinc-200 uppercase">
+                      LAPS
+                    </span>
+                    <div className="grid flex-1 grid-cols-3 overflow-hidden rounded-full border border-white/25 bg-[#090817] p-0.5">
+                      {([1, 3, 5] as const).map((lap) => (
+                        <button
+                          key={lap}
+                          type="button"
+                          onClick={() => onSelectLaps(lap)}
+                          className={`rounded-full py-1.5 font-display text-xs font-bold transition-all ${
+                            selectedLaps === lap
+                              ? "arcade-pill-gradient text-white shadow"
+                              : "text-zinc-300 hover:text-white"
+                          }`}
+                        >
+                          {lap}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* RIVALS */}
+                  <div className="flex items-center gap-3">
+                    <span className="w-20 font-display text-xs font-bold tracking-wider text-zinc-200 uppercase">
+                      RIVALS
+                    </span>
+                    <div className="grid flex-1 grid-cols-3 overflow-hidden rounded-full border border-white/25 bg-[#090817] p-0.5">
+                      {(["easy", "mid", "hard"] as DifficultyId[]).map((dId) => {
+                        const cfg = DIFFICULTY_PRESETS[dId];
+                        return (
+                          <button
+                            key={dId}
+                            type="button"
+                            onClick={() => onSelectDifficulty(dId)}
+                            className={`rounded-full py-1.5 font-display text-xs font-bold capitalize transition-all ${
+                              difficulty === dId
+                                ? "arcade-pill-gradient text-white shadow"
+                                : "text-zinc-300 hover:text-white"
+                            }`}
+                          >
+                            {cfg.label === "MID" ? "Normal" : cfg.label.charAt(0) + cfg.label.slice(1).toLowerCase()}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* TIME */}
+                  <div className="flex items-center gap-3">
+                    <span className="w-20 font-display text-xs font-bold tracking-wider text-zinc-200 uppercase">
+                      TIME
+                    </span>
+                    <div className="grid flex-1 grid-cols-3 overflow-hidden rounded-full border border-white/25 bg-[#090817] p-0.5">
+                      {(["morning", "sunset", "night"] as TimeOfDay[]).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => onSelectTimeOfDay(t)}
+                          className={`rounded-full py-1.5 font-display text-xs font-bold capitalize transition-all ${
+                            timeOfDay === t
+                              ? "arcade-pill-gradient text-white shadow"
+                              : "text-zinc-300 hover:text-white"
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* WEATHER */}
+                  <div className="flex items-center gap-3">
+                    <span className="w-20 font-display text-xs font-bold tracking-wider text-zinc-200 uppercase">
+                      WEATHER
+                    </span>
+                    <div className="grid flex-1 grid-cols-2 overflow-hidden rounded-full border border-white/25 bg-[#090817] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => onSelectWeather("clear")}
+                        className={`flex items-center justify-center gap-1.5 rounded-full py-1.5 font-display text-xs font-bold transition-all ${
+                          weather === "clear"
+                            ? "arcade-pill-gradient text-white shadow"
+                            : "text-zinc-300 hover:text-white"
+                        }`}
+                      >
+                        <Sun className="h-3.5 w-3.5" />
+                        <span>Clear</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSelectWeather("rain")}
+                        className={`flex items-center justify-center gap-1.5 rounded-full py-1.5 font-display text-xs font-bold transition-all ${
+                          weather === "rain"
+                            ? "arcade-pill-gradient text-white shadow"
+                            : "text-zinc-300 hover:text-white"
+                        }`}
+                      >
+                        <CloudRain className="h-3.5 w-3.5" />
+                        <span>Rain</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSetupOpen(false)}
+                  className="arcade-cta-gradient mt-6 w-full rounded-2xl border-2 border-white/90 py-3 font-display text-xl font-bold italic tracking-wider text-white uppercase transition-transform active:scale-95"
+                >
+                  DONE
+                </button>
               </div>
             </div>
           )}
@@ -624,7 +836,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               type="button"
               disabled={!sceneReady}
               onClick={onStartRace}
-              className="arcade-cta-gradient flex flex-1 flex-col items-center justify-center rounded-2xl py-2 text-white shadow-xl transition-opacity hover:opacity-95 disabled:cursor-wait disabled:opacity-70"
+              className="arcade-cta-gradient flex flex-1 flex-col items-center justify-center rounded-2xl border border-white/70 py-2 text-white shadow-xl transition-opacity hover:opacity-95 disabled:cursor-wait disabled:opacity-70"
             >
               {sceneReady ? (
                 <>
@@ -632,10 +844,10 @@ export const GameHud: React.FC<GameHudProps> = ({
                     <Play className="h-5 w-5 fill-current" />
                     START RACE
                   </span>
-                  <span className="text-[11px] font-medium opacity-95">
-                    {selectedTrack.name} · {selectedTrack.defaultLaps}{" "}
-                    {selectedTrack.defaultLaps === 1 ? "lap" : "laps"} ·{" "}
-                    {diffConfig.label}
+                  <span className="text-[11px] font-medium capitalize opacity-95">
+                    {selectedTrack.name} · {selectedLaps}{" "}
+                    {selectedLaps === 1 ? "lap" : "laps"} ·{" "}
+                    {diffConfig.label.toLowerCase()} · {timeOfDay} · {weather}
                   </span>
                 </>
               ) : (
@@ -786,6 +998,11 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-5">
+      {/* Rain Atmospheric Vignette */}
+      {weather === "rain" && hud.phase === "playing" && (
+        <div className="rain-hud-vignette pointer-events-none fixed inset-0 z-0" />
+      )}
+
       {/* Motion Blur Speed Streaks */}
       {settings.motionBlur && hud.phase === "playing" && !isPaused && hud.speedKmh > 62 && (
         <div
@@ -941,20 +1158,36 @@ export const GameHud: React.FC<GameHudProps> = ({
 
           <TinyLapMap hud={hud} />
 
-          {/* Fare / Score Pill Directly Underneath Mini-Map */}
-          <div className="flex items-center gap-2 rounded-full border border-white/20 bg-[#0D0F22]/85 px-3 py-1 font-mono text-xs font-bold text-[#FFB830] shadow backdrop-blur-sm tabular-nums">
-            <span>{stageLabel}</span>
-            <span className="text-zinc-500">·</span>
-            <span>
-              {"\u20B9"}
-              {hud.fareInr.toLocaleString("en-IN")}
-            </span>
+          {/* Fare / Score Pill + Live THROTTLE Bar Directly Underneath Mini-Map */}
+          <div className="flex flex-col items-end gap-1">
+            <div className="flex items-center gap-2 rounded-full border border-white/25 bg-[#0D0F22]/85 px-3 py-1 font-mono text-xs font-bold text-[#FFB830] shadow backdrop-blur-sm tabular-nums">
+              <span>{stageLabel}</span>
+              <span className="text-zinc-500">·</span>
+              <span>
+                {"\u20B9"}
+                {hud.fareInr.toLocaleString("en-IN")}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 pr-1">
+              <span className="hud-text-shadow font-display text-[10px] font-bold tracking-widest text-zinc-200">
+                THROTTLE
+              </span>
+              <div className="h-2 w-20 overflow-hidden rounded-full border border-white/30 bg-[#0D0F22]/80">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#FF4D8D] via-[#FF8A3D] to-[#FFD94A] transition-[width] duration-75"
+                  style={{ width: `${Math.round(hud.throttleRatio * 100)}%` }}
+                />
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Left Telemetry Widget: Speedometer + Gear (1-6) + Curved RPM Arc */}
+      {/* Floating Telemetry Widget beside Auto + Circular Corner Gauges (matching autorush.autos) */}
       {hud.phase === "playing" && <LeftTelemetryWidget hud={hud} />}
+      {hud.phase === "playing" && !isPaused && (
+        <ArcadeCornerGauges hud={hud} onTouchInput={onTouchInput} />
+      )}
 
       {/* Sweeping Grid Countdown Overlay (3 -> 2 -> 1 -> CHOLO!) */}
       {hud.phase === "playing" && hud.countdownStep >= 0 && (
@@ -1141,16 +1374,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       <div className="relative z-20 flex items-end justify-between gap-4">
         {hud.phase === "playing" && (
           <>
-            <div className="glass-indigo hidden items-center gap-3 rounded-xl px-3 py-1.5 text-[11px] text-zinc-300 md:flex">
-              <span><kbd className="font-mono text-[#FFB830]">W</kbd> Gas</span>
-              <span><kbd className="font-mono text-[#FFB830]">S</kbd> Brake</span>
-              <span><kbd className="font-mono text-[#FFB830]">A/D</kbd> Steer</span>
-              <span><kbd className="font-mono text-[#FFB830]">Shift</kbd> Drift</span>
-              <span><kbd className="font-mono text-[#00E5B4]">Space</kbd> N2O</span>
-              <span><kbd className="font-mono text-red-400">F</kbd> Fire</span>
-              <span><kbd className="font-mono text-zinc-200">C</kbd> Cam</span>
-              <span><kbd className="font-mono text-zinc-200">B</kbd> Rear</span>
-            </div>
+            <div className="hidden" />
 
             {/* Responsive Touch Buttons (matching autorush.autos mobile layout) */}
             <div
@@ -1253,11 +1477,11 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             </div>
 
-            <div className="hidden items-center gap-2 font-mono text-[11px] text-zinc-200 md:flex">
+            <div className="mx-auto hidden items-center gap-2 rounded-full border border-white/20 bg-[#0D0F22]/75 px-3.5 py-1 font-mono text-[11px] text-zinc-200 backdrop-blur-sm md:flex">
               <Wind className="h-3.5 w-3.5 text-[#00E5B4]" />
               <span>Wrecks: {hud.wrecksCount}</span>
               <span>·</span>
-              <span>Fire ammo: {hud.fireAmmo}</span>
+              <span>C: Cam · B: Rear · R: Reset</span>
             </div>
           </>
         )}

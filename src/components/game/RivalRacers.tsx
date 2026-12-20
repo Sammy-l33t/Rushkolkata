@@ -4,7 +4,13 @@ import React, { useMemo } from "react";
 import * as THREE from "three";
 import { getAutoById } from "@/data/autos";
 import { RivalRacer } from "@/game/rivals";
-import { getAutoRearBodyTexture, getAutoYellowCanopyTexture } from "@/game/textures";
+import {
+  getAutoRearBodyTexture,
+  getAutoYellowCanopyTexture,
+  getRearWindowTexture,
+  getSoftShadowTexture,
+  getTaillightHaloTexture,
+} from "@/game/textures";
 
 function buildRivalAutoGeos() {
   const hoodShape = new THREE.Shape();
@@ -73,13 +79,31 @@ const SingleRivalMesh: React.FC<{ autoId: RivalRacer["autoId"] }> = ({ autoId })
         : getAutoRearBodyTexture(spec.bodyColor, spec.plateNumber),
     [spec.bodyColor, spec.plateNumber]
   );
+  const softShadowTex = useMemo(
+    () => (typeof document === "undefined" ? null : getSoftShadowTexture()),
+    []
+  );
+  const rearWinTex = useMemo(
+    () => (typeof document === "undefined" ? null : getRearWindowTexture()),
+    []
+  );
+  const redHaloTex = useMemo(
+    () => (typeof document === "undefined" ? null : getTaillightHaloTexture("#EF4444")),
+    []
+  );
 
   return (
     <group>
-      {/* child[0]: Contact shadow */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.018, 0.05]}>
-        <circleGeometry args={[1.32, 18]} />
-        <meshBasicMaterial color="#050507" transparent opacity={0.45} />
+      {/* child[0]: Soft Contact shadow */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.016, 0.08]}>
+        <planeGeometry args={[2.35, 3.1]} />
+        <meshBasicMaterial
+          map={softShadowTex ?? undefined}
+          color="#020308"
+          transparent
+          opacity={0.72}
+          depthWrite={false}
+        />
       </mesh>
 
       {/* child[1]: Rolling chassis */}
@@ -105,15 +129,35 @@ const SingleRivalMesh: React.FC<{ autoId: RivalRacer["autoId"] }> = ({ autoId })
             <meshStandardMaterial map={rearTex.map} roughness={0.35} />
           </mesh>
         )}
+        {/* Rear window with glass diagonal reflection */}
+        <mesh position={[0, 1.13, 1.245]} rotation={[0.08, 0, 0]}>
+          <planeGeometry args={[0.62, 0.29]} />
+          <meshStandardMaterial
+            map={rearWinTex ?? undefined}
+            color={rearWinTex ? "#FFFFFF" : "#1E293B"}
+            roughness={0.12}
+          />
+        </mesh>
         <mesh position={[0, 0.21, 1.28]}>
           <capsuleGeometry args={[0.042, 1.15, 6, 10]} />
           <meshStandardMaterial color={spec.bumperColor} roughness={0.35} />
         </mesh>
         {([-0.48, 0.48] as const).map((tx, i) => (
-          <mesh key={i} position={[tx, 0.44, 1.25]}>
-            <capsuleGeometry args={[0.045, 0.09, 6, 8]} />
-            <meshStandardMaterial color="#EF4444" emissive="#DC2626" emissiveIntensity={1.6} />
-          </mesh>
+          <group key={i} position={[tx, 0.44, 1.25]}>
+            <mesh>
+              <capsuleGeometry args={[0.045, 0.09, 6, 8]} />
+              <meshStandardMaterial color="#EF4444" emissive="#DC2626" emissiveIntensity={2.4} />
+            </mesh>
+            <sprite position={[0, 0, 0.06]} scale={[0.58, 0.58, 1]}>
+              <spriteMaterial
+                map={redHaloTex ?? undefined}
+                transparent
+                opacity={0.55}
+                blending={THREE.AdditiveBlending}
+                depthWrite={false}
+              />
+            </sprite>
+          </group>
         ))}
         {[
           [0, 0.22, -0.96],

@@ -4,6 +4,10 @@ export type TrackId = "north-gali" | "howrah-bridge" | "park-street";
 
 export type DifficultyId = "easy" | "mid" | "hard";
 
+export type TimeOfDay = "morning" | "sunset" | "night";
+
+export type WeatherId = "clear" | "rain";
+
 export type CameraMode = "low" | "normal" | "high" | "roof";
 
 export type GuidePersona = "dada" | "didi";
@@ -97,6 +101,8 @@ export interface HudSnapshot {
   isBoosting: boolean;
   isBraking: boolean;
   isDrifting: boolean;
+  isFiring: boolean;
+  throttleRatio: number;
   crosswindForce: number;
   hornStyleCount: number;
   nearMissCount: number;

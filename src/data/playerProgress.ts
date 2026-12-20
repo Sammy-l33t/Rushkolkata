@@ -6,8 +6,10 @@ import {
   DifficultyId,
   GuideLanguage,
   GuidePersona,
+  TimeOfDay,
   TouchMode,
   TrackId,
+  WeatherId,
 } from "@/types/game";
 
 export interface DailyMissionState {
@@ -63,6 +65,9 @@ export interface PlayerProgress {
   selectedTrackId: TrackId;
   seenTrackIntros: TrackId[];
   difficulty: DifficultyId;
+  timeOfDay: TimeOfDay;
+  weather: WeatherId;
+  selectedLaps: 1 | 3 | 5;
   upgrades: UpgradeLevels;
   trackStars: Record<TrackId, number>;
   streakDay: number; // 1..7 (next claimable day index 1..7)
@@ -154,6 +159,9 @@ export function getDefaultProgress(): PlayerProgress {
     selectedTrackId: "north-gali",
     seenTrackIntros: [],
     difficulty: "easy",
+    timeOfDay: "sunset",
+    weather: "clear",
+    selectedLaps: 1,
     upgrades: {
       engine: 0,
       exhaust: 0,
@@ -200,6 +208,22 @@ export function loadProgress(): PlayerProgress {
       seenTrackIntros: Array.isArray(parsed.seenTrackIntros)
         ? parsed.seenTrackIntros
         : [],
+      timeOfDay:
+        parsed.timeOfDay === "morning" ||
+        parsed.timeOfDay === "sunset" ||
+        parsed.timeOfDay === "night"
+          ? parsed.timeOfDay
+          : "sunset",
+      weather:
+        parsed.weather === "clear" || parsed.weather === "rain"
+          ? parsed.weather
+          : "clear",
+      selectedLaps:
+        parsed.selectedLaps === 1 ||
+        parsed.selectedLaps === 3 ||
+        parsed.selectedLaps === 5
+          ? parsed.selectedLaps
+          : 1,
       upgrades: { ...base.upgrades, ...(parsed.upgrades ?? {}) },
       trackStars: { ...base.trackStars, ...(parsed.trackStars ?? {}) },
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },

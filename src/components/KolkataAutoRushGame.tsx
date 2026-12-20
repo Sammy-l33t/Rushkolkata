@@ -31,7 +31,9 @@ import {
   HudSnapshot,
   InputState,
   RaceSubPhase,
+  TimeOfDay,
   TrackId,
+  WeatherId,
 } from "@/types/game";
 import { DailyRewardsModal } from "./hud/DailyRewardsModal";
 import { GameHud } from "./hud/GameHud";
@@ -130,6 +132,8 @@ function makeInitialHud(trackId: TrackId): HudSnapshot {
     isBoosting: false,
     isBraking: false,
     isDrifting: false,
+    isFiring: false,
+    throttleRatio: 0,
     crosswindForce: 0,
     hornStyleCount: 0,
     nearMissCount: 0,
@@ -294,6 +298,18 @@ export const KolkataAutoRushGame: React.FC = () => {
 
   const handleSelectDifficulty = useCallback((difficulty: DifficultyId) => {
     mutateProgress((prev) => ({ ...prev, difficulty }));
+  }, []);
+
+  const handleSelectTimeOfDay = useCallback((timeOfDay: TimeOfDay) => {
+    mutateProgress((prev) => ({ ...prev, timeOfDay }));
+  }, []);
+
+  const handleSelectWeather = useCallback((weather: WeatherId) => {
+    mutateProgress((prev) => ({ ...prev, weather }));
+  }, []);
+
+  const handleSelectLaps = useCallback((selectedLaps: 1 | 3 | 5) => {
+    mutateProgress((prev) => ({ ...prev, selectedLaps }));
   }, []);
 
   const handleUpgradePart = useCallback((part: keyof UpgradeLevels) => {
@@ -617,6 +633,9 @@ export const KolkataAutoRushGame: React.FC = () => {
           autoSwapNonce={autoSwapNonce}
           trackSpec={selectedTrack}
           difficulty={progress.difficulty}
+          timeOfDay={progress.timeOfDay}
+          weather={progress.weather}
+          totalLaps={progress.selectedLaps}
           upgrades={progress.upgrades}
           settings={progress.settings}
           runKey={runKey}
@@ -643,6 +662,9 @@ export const KolkataAutoRushGame: React.FC = () => {
         selectedTrack={selectedTrack}
         trackStars={progress.trackStars}
         difficulty={progress.difficulty}
+        timeOfDay={progress.timeOfDay}
+        weather={progress.weather}
+        selectedLaps={progress.selectedLaps}
         activeTab={activeTab}
         missionsCompletedCount={missionsCompletedCount}
         missionsTotalCount={progress.missions.length}
@@ -651,6 +673,9 @@ export const KolkataAutoRushGame: React.FC = () => {
         onCycleAuto={handleCycleAuto}
         onSelectTrack={handleSelectTrack}
         onSelectDifficulty={handleSelectDifficulty}
+        onSelectTimeOfDay={handleSelectTimeOfDay}
+        onSelectWeather={handleSelectWeather}
+        onSelectLaps={handleSelectLaps}
         onOpenDailyCheckIn={() => setDailyModalOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onCycleCamera={handleCycleCamera}

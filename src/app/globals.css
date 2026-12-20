@@ -44,11 +44,19 @@ body {
   background: var(--indigo-glass);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--border-luminous);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 4px 0 rgba(255, 46, 147, 0.35), 0 12px 32px rgba(7, 8, 21, 0.55);
+}
+
+.autorush-card {
+  background: rgba(20, 14, 42, 0.92);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 6px 0 #ff2e93, 0 18px 40px rgba(5, 6, 18, 0.72);
 }
 
 .arcade-cta-gradient {
-  background: linear-gradient(90deg, #ff4d8d 0%, #ff8a3d 55%, #ffb830 100%);
+  background: linear-gradient(90deg, #ff4d8d 0%, #ff8a3d 58%, #ffb830 100%);
+  box-shadow: 0 4px 0 rgba(255, 46, 147, 0.45), 0 10px 24px rgba(255, 94, 58, 0.32);
 }
 
 .arcade-pill-gradient {
@@ -62,6 +70,29 @@ body {
     -2px 2px 0 #120821,
     2px 2px 0 #120821,
     0 4px 0 #ff2e93;
+}
+
+.hud-text-shadow {
+  text-shadow:
+    -1.5px -1.5px 0 #120821,
+    1.5px -1.5px 0 #120821,
+    -1.5px 1.5px 0 #120821,
+    1.5px 1.5px 0 #120821,
+    0 3px 6px rgba(0, 0, 0, 0.65);
+}
+
+@keyframes speed-streak-pulse {
+  0% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+  100% { opacity: 0.45; }
+}
+
+.rain-hud-vignette {
+  background: radial-gradient(
+    circle at 50% 50%,
+    transparent 52%,
+    rgba(96, 165, 250, 0.14) 100%
+  );
 }
 
 .settings-title-shadow {

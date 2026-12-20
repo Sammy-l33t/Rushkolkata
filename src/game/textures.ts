@@ -47,48 +47,60 @@ export function getWetAsphaltPBR(): PbrTextureSet {
   bumpCanvas.height = size;
   const bCtx = bumpCanvas.getContext("2d")!;
 
-  // Base tarmac
-  aCtx.fillStyle = "#26282C";
+  // Base tarmac (rich deep slate-charcoal so lane markings & neon pop like autorush.autos)
+  aCtx.fillStyle = "#1E2129";
   aCtx.fillRect(0, 0, size, size);
 
-  rCtx.fillStyle = "rgb(208, 208, 208)"; // ~0.81 dry asphalt roughness
+  rCtx.fillStyle = "rgb(172, 172, 172)"; // slightly sheen-y smooth urban asphalt
   rCtx.fillRect(0, 0, size, size);
 
   bCtx.fillStyle = "rgb(128, 128, 128)";
   bCtx.fillRect(0, 0, size, size);
 
   // Fine mineral grain
-  for (let i = 0; i < 9500; i++) {
+  for (let i = 0; i < 11000; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
-    const v = 30 + Math.floor(Math.random() * 28);
-    aCtx.fillStyle = `rgb(${v},${v + 1},${v + 3})`;
+    const v = 22 + Math.floor(Math.random() * 32);
+    aCtx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
     aCtx.fillRect(x, y, 2, 2);
 
-    const bv = 90 + Math.floor(Math.random() * 75);
+    const bv = 92 + Math.floor(Math.random() * 72);
     bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
     bCtx.fillRect(x, y, 2, 2);
   }
 
-  // Worn tire-track polish strips (slightly darker & lower roughness)
-  [135, 365].forEach((tx) => {
-    const grad = rCtx.createLinearGradient(tx - 45, 0, tx + 45, 0);
-    grad.addColorStop(0, "rgba(208,208,208,0)");
-    grad.addColorStop(0.5, "rgba(95,95,95,0.65)");
-    grad.addColorStop(1, "rgba(208,208,208,0)");
-    rCtx.fillStyle = grad;
-    rCtx.fillRect(tx - 45, 0, 90, size);
+  // Subtle longitudinal streaking / brushed tar grain for high-speed motion read
+  for (let i = 0; i < 120; i++) {
+    const sx = Math.random() * size;
+    const sy = Math.random() * size;
+    const sh = 35 + Math.random() * 90;
+    aCtx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.025)" : "rgba(0,0,0,0.08)";
+    aCtx.fillRect(sx, sy, 2, sh);
+    rCtx.fillStyle = i % 2 === 0 ? "rgba(90,90,90,0.2)" : "rgba(185,185,185,0.16)";
+    rCtx.fillRect(sx, sy, 3, sh);
+  }
 
-    aCtx.fillStyle = "rgba(18, 20, 24, 0.25)";
-    aCtx.fillRect(tx - 32, 0, 64, size);
+  // Worn tire-track polish strips (glossy dark grooves down lanes)
+  [92, 178, 334, 420].forEach((tx) => {
+    const grad = rCtx.createLinearGradient(tx - 34, 0, tx + 34, 0);
+    grad.addColorStop(0, "rgba(172,172,172,0)");
+    grad.addColorStop(0.5, "rgba(56,56,56,0.72)");
+    grad.addColorStop(1, "rgba(172,172,172,0)");
+    rCtx.fillStyle = grad;
+    rCtx.fillRect(tx - 34, 0, 68, size);
+
+    aCtx.fillStyle = "rgba(12, 14, 20, 0.28)";
+    aCtx.fillRect(tx - 24, 0, 48, size);
   });
 
-  // Glossy wet puddles (low roughness ~0.08-0.16, slightly darker albedo)
+  // Glossy wet puddles (mirror-like reflections for Sunset & Night/Rain modes)
   const puddles = [
-    { x: 160, y: 120, rx: 68, ry: 95, rot: 0.2 },
-    { x: 355, y: 270, rx: 82, ry: 110, rot: -0.35 },
-    { x: 240, y: 420, rx: 74, ry: 68, rot: 0.5 },
-    { x: 90, y: 360, rx: 46, ry: 72, rot: -0.15 },
+    { x: 150, y: 110, rx: 74, ry: 110, rot: 0.16 },
+    { x: 362, y: 268, rx: 86, ry: 120, rot: -0.28 },
+    { x: 245, y: 422, rx: 82, ry: 74, rot: 0.42 },
+    { x: 88, y: 364, rx: 54, ry: 88, rot: -0.14 },
+    { x: 430, y: 82, rx: 52, ry: 70, rot: 0.24 },
   ];
 
   for (const p of puddles) {
@@ -826,10 +838,13 @@ export function getSidewalkTileTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Sunlit city apartment/office tower facade texture
+ * Modern glass-and-concrete city tower facade texture (returns albedo + emissive lit windows)
  */
-export function getCityTowerTexture(tone: "sand" | "slate" | "warm"): THREE.CanvasTexture {
-  const key = `city-tower-${tone}`;
+export function getCityTowerTexture(
+  tone: "sand" | "slate" | "warm",
+  emissive = false
+): THREE.CanvasTexture {
+  const key = `city-tower-${tone}-${emissive ? "em" : "albedo"}`;
   const existing = textureCache.get(key);
   if (existing) return existing;
 
@@ -838,16 +853,91 @@ export function getCityTowerTexture(tone: "sand" | "slate" | "warm"): THREE.Canv
   canvas.height = 512;
   const ctx = canvas.getContext("2d")!;
 
-  ctx.fillStyle =
-    tone === "sand" ? "#C8B393" : tone === "warm" ? "#D6B792" : "#9CA3AF";
-  ctx.fillRect(0, 0, 256, 512);
-
-  for (let y = 20; y < 490; y += 26) {
-    for (let x = 16; x < 236; x += 28) {
-      const lit = (x * 7 + y * 13) % 5 === 0;
-      ctx.fillStyle = lit ? "#FDE68A" : "#3B4252";
-      ctx.fillRect(x, y, 16, 14);
+  if (emissive) {
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, 256, 512);
+  } else {
+    const baseGrad = ctx.createLinearGradient(0, 0, 0, 512);
+    if (tone === "sand") {
+      baseGrad.addColorStop(0, "#7C746B");
+      baseGrad.addColorStop(1, "#4E4944");
+    } else if (tone === "warm") {
+      baseGrad.addColorStop(0, "#9A7D62");
+      baseGrad.addColorStop(1, "#5C4C40");
+    } else {
+      baseGrad.addColorStop(0, "#4B596E");
+      baseGrad.addColorStop(1, "#2A3241");
     }
+    ctx.fillStyle = baseGrad;
+    ctx.fillRect(0, 0, 256, 512);
+
+    // Subtle structural concrete spandrel bands
+    for (let y = 0; y < 512; y += 30) {
+      ctx.fillStyle = "rgba(0,0,0,0.22)";
+      ctx.fillRect(0, y, 256, 4);
+      ctx.fillStyle = "rgba(255,255,255,0.08)";
+      ctx.fillRect(0, y + 4, 256, 2);
+    }
+  }
+
+  for (let row = 0; row < 16; row++) {
+    const y = 14 + row * 30;
+    for (let col = 0; col < 8; col++) {
+      const x = 10 + col * 30;
+      const hash = (row * 17 + col * 31 + (tone === "warm" ? 5 : tone === "slate" ? 11 : 0)) % 13;
+      const isLit = hash === 0 || hash === 3 || hash === 7 || hash === 10;
+      const isWarm = hash % 2 === 0;
+
+      if (emissive) {
+        if (isLit) {
+          ctx.fillStyle = isWarm ? "#FCD34D" : "#E0F2FE";
+          ctx.globalAlpha = hash === 0 ? 0.95 : 0.65;
+          ctx.fillRect(x + 2, y + 2, 20, 16);
+          ctx.globalAlpha = 1;
+        }
+      } else {
+        if (isLit) {
+          const wGrad = ctx.createLinearGradient(x, y, x, y + 18);
+          wGrad.addColorStop(0, isWarm ? "#FEF3C7" : "#BAE6FD");
+          wGrad.addColorStop(1, isWarm ? "#F59E0B" : "#38BDF8");
+          ctx.fillStyle = wGrad;
+        } else {
+          const dGrad = ctx.createLinearGradient(x, y, x + 22, y + 18);
+          dGrad.addColorStop(0, "#1E293B");
+          dGrad.addColorStop(0.5, "#334155");
+          dGrad.addColorStop(1, "#0F172A");
+          ctx.fillStyle = dGrad;
+        }
+        ctx.fillRect(x, y, 22, 18);
+
+        // Glass mullion cross-bar
+        ctx.fillStyle = "rgba(15,23,42,0.45)";
+        ctx.fillRect(x + 10, y, 2, 18);
+        // Diagonal sky sheen
+        ctx.fillStyle = "rgba(255,255,255,0.12)";
+        ctx.beginPath();
+        ctx.moveTo(x, y + 18);
+        ctx.lineTo(x + 10, y);
+        ctx.lineTo(x + 16, y);
+        ctx.lineTo(x + 6, y + 18);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  // Ground-floor illuminated lobby/cafe band
+  if (emissive) {
+    ctx.fillStyle = "#FDE68A";
+    ctx.globalAlpha = 0.78;
+    ctx.fillRect(14, 476, 228, 22);
+    ctx.globalAlpha = 1;
+  } else {
+    ctx.fillStyle = "#FEF3C7";
+    ctx.fillRect(14, 476, 228, 22);
+    ctx.strokeStyle = "#18181B";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(14, 476, 228, 22);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -857,31 +947,43 @@ export function getCityTowerTexture(tone: "sand" | "slate" | "warm"): THREE.Canv
 }
 
 /**
- * Pink/magenta reflective chevron barrier sign
+ * Pink/magenta reflective triple-chevron curve barrier sign (matching autorush.autos)
  */
 export function getChevronSignTexture(): THREE.CanvasTexture {
-  const key = "pink-chevron-sign";
+  const key = "pink-chevron-sign-v2";
   const existing = textureCache.get(key);
   if (existing) return existing;
 
   const canvas = document.createElement("canvas");
-  canvas.width = 128;
+  canvas.width = 192;
   canvas.height = 96;
   const ctx = canvas.getContext("2d")!;
 
-  ctx.fillStyle = "#18181B";
-  ctx.fillRect(0, 0, 128, 96);
+  ctx.fillStyle = "#120A1E";
+  ctx.fillRect(0, 0, 192, 96);
 
-  ctx.strokeStyle = "#F472B6";
-  ctx.lineWidth = 12;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  [44, 82].forEach((cx) => {
+  // Subtle magenta glow edge
+  ctx.strokeStyle = "#EC4899";
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 186, 90);
+
+  // Triple crisp neon pink >>> chevrons
+  [36, 86, 136].forEach((cx) => {
     ctx.beginPath();
-    ctx.moveTo(cx + 18, 20);
-    ctx.lineTo(cx - 10, 48);
-    ctx.lineTo(cx + 18, 76);
-    ctx.stroke();
+    ctx.moveTo(cx - 10, 14);
+    ctx.lineTo(cx + 12, 14);
+    ctx.lineTo(cx + 34, 48);
+    ctx.lineTo(cx + 12, 82);
+    ctx.lineTo(cx - 10, 82);
+    ctx.lineTo(cx + 12, 48);
+    ctx.closePath();
+
+    const g = ctx.createLinearGradient(cx, 14, cx, 82);
+    g.addColorStop(0, "#FF80D5");
+    g.addColorStop(0.5, "#F43F9B");
+    g.addColorStop(1, "#DB2777");
+    ctx.fillStyle = g;
+    ctx.fill();
   });
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -1033,6 +1135,206 @@ export function getHighwayGantryTexture(
 
   draw();
   registerFontRefresh(draw);
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Overhead Checkered "KOLKATA GRAND PRIX" Start/Finish Arch Banner (matching autorush.autos)
+ */
+export function getStartArchBannerTexture(label = "KOLKATA GRAND PRIX"): THREE.CanvasTexture {
+  const key = `start-arch-banner-${label}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 192;
+  const ctx = canvas.getContext("2d")!;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+
+  const draw = () => {
+    // Checkered flag flanks left & right
+    const checkSize = 32;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, 1024, 192);
+    for (let y = 0; y < 192; y += checkSize) {
+      for (let x = 0; x < 160; x += checkSize) {
+        if (((x / checkSize) + (y / checkSize)) % 2 === 0) {
+          ctx.fillStyle = "#111827";
+          ctx.fillRect(x, y, checkSize, checkSize);
+          ctx.fillRect(1024 - 160 + x, y, checkSize, checkSize);
+        }
+      }
+    }
+
+    // Center hot-pink to coral-orange gradient band
+    const grad = ctx.createLinearGradient(160, 0, 864, 0);
+    grad.addColorStop(0, "#FF4D8D");
+    grad.addColorStop(0.55, "#FF7A52");
+    grad.addColorStop(1, "#FFA63D");
+    ctx.fillStyle = grad;
+    ctx.fillRect(160, 12, 704, 168);
+
+    // Crisp outer frame
+    ctx.strokeStyle = "#120821";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, 1014, 182);
+
+    // Italic bold comic title with drop shadow
+    ctx.save();
+    ctx.font = 'italic 700 66px "Chakra Petch", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "rgba(18, 8, 33, 0.5)";
+    ctx.fillText(label, 516, 104);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "#120821";
+    ctx.strokeText(label, 512, 98);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillText(label, 512, 98);
+    ctx.restore();
+
+    tex.needsUpdate = true;
+  };
+
+  draw();
+  registerFontRefresh(draw);
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Soft blurred radial contact shadow texture for vehicles and trees
+ */
+export function getSoftShadowTexture(): THREE.CanvasTexture {
+  const key = "soft-contact-shadow";
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d")!;
+
+  const grad = ctx.createRadialGradient(64, 64, 10, 64, 64, 60);
+  grad.addColorStop(0, "rgba(0, 0, 0, 0.85)");
+  grad.addColorStop(0.55, "rgba(0, 0, 0, 0.45)");
+  grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Crimson taillight glow halo sprite (doubles as wet asphalt reflection decal!)
+ */
+export function getTaillightHaloTexture(colorHex = "#EF4444"): THREE.CanvasTexture {
+  const key = `glow-halo-${colorHex}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d")!;
+
+  const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  grad.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+  grad.addColorStop(0.22, colorHex);
+  grad.addColorStop(0.55, colorHex + "66");
+  grad.addColorStop(1, colorHex + "00");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Auto rear glass window with crisp diagonal specular shine streak (matching autorush.autos)
+ */
+export function getRearWindowTexture(): THREE.CanvasTexture {
+  const key = "auto-rear-window-glass";
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d")!;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0, "#1E293B");
+  grad.addColorStop(0.5, "#334155");
+  grad.addColorStop(1, "#0F172A");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Diagonal glossy glass highlight stripes
+  ctx.fillStyle = "rgba(255, 255, 255, 0.34)";
+  ctx.beginPath();
+  ctx.moveTo(34, 128);
+  ctx.lineTo(96, 0);
+  ctx.lineTo(124, 0);
+  ctx.lineTo(62, 128);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+  ctx.beginPath();
+  ctx.moveTo(118, 128);
+  ctx.lineTo(180, 0);
+  ctx.lineTo(194, 0);
+  ctx.lineTo(132, 128);
+  ctx.closePath();
+  ctx.fill();
+
+  // Dark rubber gasket trim
+  ctx.strokeStyle = "#09090B";
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 246, 118);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Painted white straight-ahead road lane arrow texture
+ */
+export function getRoadArrowTexture(): THREE.CanvasTexture {
+  const key = "road-lane-arrow";
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.clearRect(0, 0, 128, 256);
+  ctx.fillStyle = "rgba(241, 245, 249, 0.85)";
+  ctx.beginPath();
+  ctx.moveTo(64, 16);
+  ctx.lineTo(110, 96);
+  ctx.lineTo(78, 96);
+  ctx.lineTo(78, 236);
+  ctx.lineTo(50, 236);
+  ctx.lineTo(50, 96);
+  ctx.lineTo(18, 96);
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   textureCache.set(key, tex);
   return tex;
 }

@@ -8,6 +8,9 @@ import {
   getAutoRearBodyTexture,
   getAutoUnderRingTexture,
   getAutoYellowCanopyTexture,
+  getRearWindowTexture,
+  getSoftShadowTexture,
+  getTaillightHaloTexture,
 } from "@/game/textures";
 
 export interface PlayerAutoVisualRef {
@@ -20,6 +23,9 @@ export interface PlayerAutoVisualRef {
   isBoosting: boolean;
   isBraking: boolean;
   isDrifting: boolean;
+  isFiring?: boolean;
+  throttleRatio?: number;
+  isWetOrNight?: boolean;
   hornPulse: number;
   showcaseSpin: number;
 }
@@ -186,14 +192,43 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
   const handlebarRef = useRef<THREE.Group>(null);
   const tailLeftMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const tailRightMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const tailLeftHaloRef = useRef<THREE.Sprite>(null);
+  const tailRightHaloRef = useRef<THREE.Sprite>(null);
+  const wetReflectRef = useRef<THREE.Group>(null);
+  const gunLeftRef = useRef<THREE.Group>(null);
+  const gunRightRef = useRef<THREE.Group>(null);
+  const muzzleLeftRef = useRef<THREE.Mesh>(null);
+  const muzzleRightRef = useRef<THREE.Mesh>(null);
   const exhaustGlowRef = useRef<THREE.Mesh>(null);
+  const exhaustInnerRef = useRef<THREE.Mesh>(null);
   const underRingRef = useRef<THREE.Mesh>(null);
+  const boostArcRef = useRef<THREE.Mesh>(null);
 
   const geos = useMemo(() => getAutoGeometries(), []);
 
   const underRingTex = useMemo(() => {
     if (typeof document === "undefined") return null;
     return getAutoUnderRingTexture();
+  }, []);
+
+  const softShadowTex = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    return getSoftShadowTexture();
+  }, []);
+
+  const redHaloTex = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    return getTaillightHaloTexture("#EF4444");
+  }, []);
+
+  const amberHaloTex = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    return getTaillightHaloTexture("#FDE68A");
+  }, []);
+
+  const rearWindowTex = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    return getRearWindowTexture();
   }, []);
 
   const canopyTextures = useMemo(() => {
@@ -277,47 +312,129 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
       );
     }
 
-    const tailIntensity = v.isBraking ? 4.4 : 1.1;
+    const tailIntensity = v.isBraking ? 4.8 : v.isWetOrNight ? 2.8 : 1.5;
     if (tailLeftMatRef.current) tailLeftMatRef.current.emissiveIntensity = tailIntensity;
     if (tailRightMatRef.current) tailRightMatRef.current.emissiveIntensity = tailIntensity;
 
+    const haloScale = v.isBraking ? 1.15 : v.isWetOrNight ? 0.85 : 0.55;
+    if (tailLeftHaloRef.current) {
+      tailLeftHaloRef.current.scale.set(haloScale, haloScale, 1);
+      tailLeftHaloRef.current.material.opacity = v.isBraking ? 0.92 : v.isWetOrNight ? 0.72 : 0.42;
+    }
+    if (tailRightHaloRef.current) {
+      tailRightHaloRef.current.scale.set(haloScale, haloScale, 1);
+      tailRightHaloRef.current.material.opacity = v.isBraking ? 0.92 : v.isWetOrNight ? 0.72 : 0.42;
+    }
+
+    if (wetReflectRef.current) {
+      wetReflectRef.current.visible = Boolean(v.isWetOrNight);
+    }
+
+    // Twin side-mounted gun recoil & muzzle flash when firing (F)
+    const firing = Boolean(v.isFiring);
+    const recoil = firing ? Math.abs(Math.sin(t * 48)) * 0.08 : 0;
+    if (gunLeftRef.current) gunLeftRef.current.position.z = -0.02 + recoil;
+    if (gunRightRef.current) gunRightRef.current.position.z = -0.02 + recoil;
+    const flashOn = firing && Math.sin(t * 55) > 0;
+    if (muzzleLeftRef.current) {
+      muzzleLeftRef.current.visible = flashOn;
+      muzzleLeftRef.current.scale.setScalar(0.85 + Math.random() * 0.45);
+    }
+    if (muzzleRightRef.current) {
+      muzzleRightRef.current.visible = flashOn;
+      muzzleRightRef.current.scale.setScalar(0.85 + Math.random() * 0.45);
+    }
+
     if (exhaustGlowRef.current) {
       exhaustGlowRef.current.visible = v.isBoosting;
-      exhaustGlowRef.current.scale.setScalar(0.85 + Math.sin(t * 42) * 0.28);
+      exhaustGlowRef.current.scale.set(
+        0.9 + Math.sin(t * 48) * 0.2,
+        1.0 + Math.sin(t * 36) * 0.35,
+        0.9 + Math.cos(t * 42) * 0.2
+      );
+    }
+    if (exhaustInnerRef.current) {
+      exhaustInnerRef.current.visible = v.isBoosting;
+      exhaustInnerRef.current.scale.setScalar(0.85 + Math.cos(t * 52) * 0.25);
     }
 
     if (underRingRef.current) {
-      underRingRef.current.rotation.z = t * (v.isBoosting ? 0.9 : 0.22);
-      const ringScale = v.isBoosting ? 1.07 : 1.0;
+      underRingRef.current.rotation.z = t * (v.isBoosting ? 0.55 : 0.14);
+      const ringScale = v.isBoosting ? 1.05 : 1.0;
       underRingRef.current.scale.setScalar(ringScale);
+    }
+    if (boostArcRef.current) {
+      const tr = THREE.MathUtils.clamp(v.throttleRatio ?? (v.isBoosting ? 0.85 : 0.2), 0.1, 1);
+      boostArcRef.current.scale.setScalar(0.95 + tr * 0.12);
+      boostArcRef.current.rotation.z = -Math.PI * 0.72 + (1 - tr) * 0.45;
+      const mat = boostArcRef.current.material as THREE.MeshBasicMaterial;
+      mat.opacity = 0.28 + tr * 0.62;
+      mat.color.set(v.isBoosting ? "#00E5B4" : "#E0F2FE");
     }
   });
 
   return (
     <group ref={rootRef}>
-      {/* Contact Shadow */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.018, 0.05]}>
-        <circleGeometry args={[1.42, 24]} />
-        <meshBasicMaterial color="#050507" transparent opacity={0.5} />
+      {/* Soft Ground Contact Shadow */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.016, 0.08]}>
+        <planeGeometry args={[2.55, 3.35]} />
+        <meshBasicMaterial
+          map={softShadowTex ?? undefined}
+          color="#020308"
+          transparent
+          opacity={0.78}
+          depthWrite={false}
+        />
       </mesh>
 
-      {/* Segmented Arcade Under-Auto Radial Meter Ring (matching reference) */}
+      {/* Wet Asphalt / Night Taillight Reflection Streaks */}
+      <group ref={wetReflectRef} visible={false}>
+        {([-0.49, 0.49] as const).map((rx, idx) => (
+          <mesh key={idx} rotation={[-Math.PI / 2, 0, 0]} position={[rx, 0.02, 2.25]}>
+            <planeGeometry args={[0.55, 2.15]} />
+            <meshBasicMaterial
+              map={redHaloTex ?? undefined}
+              color="#EF4444"
+              transparent
+              opacity={0.48}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+            />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Segmented Arcade Under-Auto Radial Meter Ring (matching autorush.autos) */}
       {underRingTex && (
         <mesh
           ref={underRingRef}
           rotation={[-Math.PI / 2, 0, 0]}
-          position={[0, 0.022, 0.05]}
+          position={[0, 0.024, 0.05]}
         >
-          <planeGeometry args={[3.4, 3.4]} />
+          <planeGeometry args={[3.55, 3.55]} />
           <meshBasicMaterial
             map={underRingTex}
             color="#FFFFFF"
             transparent
-            opacity={0.72}
+            opacity={0.55}
             depthWrite={false}
           />
         </mesh>
       )}
+      <mesh
+        ref={boostArcRef}
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[0, 0.026, 0.05]}
+      >
+        <ringGeometry args={[1.22, 1.48, 32, 1, 0, Math.PI * 0.95]} />
+        <meshBasicMaterial
+          color="#00E5B4"
+          transparent
+          opacity={0.72}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+        />
+      </mesh>
 
       {/* Optional Neon Underglow (Park Street Rani / Salt Lake Cyber) */}
       {autoSpec.hasUnderglow && (
@@ -417,9 +534,63 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
               <meshStandardMaterial color="#D4D4D8" metalness={0.85} roughness={0.25} />
             </mesh>
           )}
-          <mesh ref={exhaustGlowRef} position={[0.32, -0.02, 0.28]} visible={false}>
-            <coneGeometry args={[0.06, 0.32, 10]} />
-            <meshBasicMaterial color={autoSpec.accentGlow} transparent opacity={0.9} />
+          <mesh ref={exhaustGlowRef} position={[0.32, -0.02, 0.34]} rotation={[Math.PI / 2, 0, 0]} visible={false}>
+            <coneGeometry args={[0.085, 0.56, 10]} />
+            <meshBasicMaterial
+              color="#38BDF8"
+              transparent
+              opacity={0.88}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+            />
+          </mesh>
+          <mesh ref={exhaustInnerRef} position={[0.32, -0.02, 0.26]} rotation={[Math.PI / 2, 0, 0]} visible={false}>
+            <coneGeometry args={[0.045, 0.34, 8]} />
+            <meshBasicMaterial
+              color="#FFFFFF"
+              transparent
+              opacity={0.95}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+            />
+          </mesh>
+        </group>
+
+        {/* Twin Side-Mounted Mini-Guns (matching autorush.autos arcade combat look) */}
+        <group ref={gunLeftRef} position={[-0.68, 0.66, -0.02]}>
+          <mesh rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.042, 0.048, 0.44, 10]} />
+            <meshStandardMaterial color="#27272A" metalness={0.82} roughness={0.32} />
+          </mesh>
+          <mesh position={[0, 0, -0.34]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.024, 0.028, 0.36, 8]} />
+            <meshStandardMaterial color="#52525B" metalness={0.9} roughness={0.22} />
+          </mesh>
+          <mesh position={[0, -0.05, 0.04]}>
+            <boxGeometry args={[0.08, 0.09, 0.16]} />
+            <meshStandardMaterial color="#D97706" metalness={0.72} roughness={0.32} />
+          </mesh>
+          <mesh ref={muzzleLeftRef} position={[0, 0, -0.56]} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
+            <coneGeometry args={[0.09, 0.28, 8]} />
+            <meshBasicMaterial color="#FDE047" transparent opacity={0.95} blending={THREE.AdditiveBlending} />
+          </mesh>
+        </group>
+        <group ref={gunRightRef} position={[0.68, 0.66, -0.02]}>
+          <mesh rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.042, 0.048, 0.44, 10]} />
+            <meshStandardMaterial color="#27272A" metalness={0.82} roughness={0.32} />
+          </mesh>
+          <mesh position={[0, 0, -0.34]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.024, 0.028, 0.36, 8]} />
+            <meshStandardMaterial color="#52525B" metalness={0.9} roughness={0.22} />
+          </mesh>
+          <mesh position={[0, -0.05, 0.04]}>
+            <boxGeometry args={[0.08, 0.09, 0.16]} />
+            <meshStandardMaterial color="#D97706" metalness={0.72} roughness={0.32} />
+          </mesh>
+          <mesh ref={muzzleRightRef} position={[0, 0, -0.56]} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
+            <coneGeometry args={[0.09, 0.28, 8]} />
+            <meshBasicMaterial color="#FDE047" transparent opacity={0.95} blending={THREE.AdditiveBlending} />
           </mesh>
         </group>
 
@@ -446,9 +617,14 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
               roughness={0.84}
             />
           </mesh>
-          <mesh position={[0, 0.09, 0.035]}>
-            <boxGeometry args={[0.58, 0.28, 0.02]} />
-            <meshStandardMaterial color="#1E293B" roughness={0.18} metalness={0.35} />
+          <mesh position={[0, 0.09, 0.036]}>
+            <planeGeometry args={[0.62, 0.3]} />
+            <meshStandardMaterial
+              map={rearWindowTex ?? undefined}
+              color={rearWindowTex ? "#FFFFFF" : "#1E293B"}
+              roughness={0.1}
+              metalness={0.35}
+            />
           </mesh>
         </group>
 
@@ -543,36 +719,63 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
           </mesh>
         ))}
 
-        {/* Tail Lights */}
+        {/* Tail Lights + Glowing Bloom Halos */}
         <mesh position={[-0.49, 0.44, 1.26]}>
           <capsuleGeometry args={[0.048, 0.1, 6, 10]} />
           <meshStandardMaterial
             ref={tailLeftMatRef}
             color="#EF4444"
             emissive="#DC2626"
-            emissiveIntensity={1.1}
+            emissiveIntensity={1.5}
           />
         </mesh>
+        <sprite ref={tailLeftHaloRef} position={[-0.49, 0.44, 1.32]} scale={[0.65, 0.65, 1]}>
+          <spriteMaterial
+            map={redHaloTex ?? undefined}
+            transparent
+            opacity={0.55}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+          />
+        </sprite>
         <mesh position={[0.49, 0.44, 1.26]}>
           <capsuleGeometry args={[0.048, 0.1, 6, 10]} />
           <meshStandardMaterial
             ref={tailRightMatRef}
             color="#EF4444"
             emissive="#DC2626"
-            emissiveIntensity={1.1}
+            emissiveIntensity={1.5}
           />
         </mesh>
+        <sprite ref={tailRightHaloRef} position={[0.49, 0.44, 1.32]} scale={[0.65, 0.65, 1]}>
+          <spriteMaterial
+            map={redHaloTex ?? undefined}
+            transparent
+            opacity={0.55}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+          />
+        </sprite>
 
-        {/* Front Headlight + Volumetric Cone + Twin Fog Lamps (Howrah Express) */}
+        {/* Front Headlight + Volumetric Cone + Warm Halo + Twin Fog Lamps (Howrah Express) */}
         <group position={[0, 0.56, -1.23]}>
           <mesh rotation={[Math.PI / 2, 0, 0]}>
             <cylinderGeometry args={[0.11, 0.12, 0.08, 16]} />
             <meshStandardMaterial
               color="#FFFBEB"
               emissive={autoSpec.accentGlow}
-              emissiveIntensity={3.4}
+              emissiveIntensity={3.6}
             />
           </mesh>
+          <sprite position={[0, 0, -0.08]} scale={[0.95, 0.95, 1]}>
+            <spriteMaterial
+              map={amberHaloTex ?? undefined}
+              transparent
+              opacity={0.62}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+            />
+          </sprite>
           {autoSpec.hasTwinFogLamps &&
             ([-0.38, 0.38] as const).map((fx, i) => (
               <mesh key={i} position={[fx, -0.14, 0.04]} rotation={[Math.PI / 2, 0, 0]}>
