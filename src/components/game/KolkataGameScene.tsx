@@ -385,13 +385,22 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
         cam.fov = 52;
         cam.updateProjectionMatrix();
       }
-      audioEngine.updateEngine(0.15, false, false, false, zSample.zone, zSample.bridgeFactor);
+      audioEngine.updateEngine(
+        0.15,
+        false,
+        false,
+        false,
+        zSample.zone,
+        zSample.bridgeFactor,
+        1,
+        weather === "rain"
+      );
       syncThreePools();
       return;
     }
 
     if (phase === "playing" && isPaused) {
-      audioEngine.updateEngine(0.1, false, false, false, s.lastZone, 0);
+      audioEngine.updateEngine(0.1, false, false, false, s.lastZone, 0, 1, weather === "rain");
       syncThreePools();
       return;
     }
@@ -402,7 +411,7 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
       const sy = (Math.random() - 0.5) * s.cameraShake * 0.45;
       cam.position.set(s.camX + sx, s.camY + 0.3 + sy, s.z + 6.4);
       cam.lookAt(s.x, s.y + 1.1, s.z - 5);
-      audioEngine.updateEngine(0, false, false, false, s.lastZone, 0);
+      audioEngine.updateEngine(0, false, false, false, s.lastZone, 0, 1, weather === "rain");
       syncThreePools();
       return;
     }
@@ -887,13 +896,19 @@ const InnerWorld: React.FC<InnerWorldProps> = ({
     const speedRatio =
       (s.speed - GAME_CONSTANTS.BRAKE_SPEED) /
       (GAME_CONSTANTS.BOOST_SPEED - GAME_CONSTANTS.BRAKE_SPEED);
+    const liveGear = Math.max(
+      1,
+      Math.min(6, Math.ceil((s.speed * GAME_CONSTANTS.SPEED_DISPLAY_FACTOR) / 18))
+    );
     audioEngine.updateEngine(
       speedRatio,
       wantsGas || usingNitro,
       input.brake,
       true,
       zone,
-      bridgeFactor
+      bridgeFactor,
+      liveGear,
+      weather === "rain"
     );
 
     // Spawn obstacles ahead

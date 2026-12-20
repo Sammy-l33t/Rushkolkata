@@ -215,14 +215,37 @@ export function getAutoYellowCanopyTexture(canopyColor = "#F4C01E"): {
     ctx.fillRect(0, wy, 512, 3);
   }
 
-  const isDarkCanopy = canopyColor.toLowerCase() === "#18181b" || canopyColor.toLowerCase() === "#0f766e";
-  ctx.strokeStyle = isDarkCanopy ? "rgba(255,255,255,0.28)" : "rgba(0,0,0,0.28)";
+  const isDarkCanopy =
+    canopyColor.toLowerCase() === "#222429" ||
+    canopyColor.toLowerCase() === "#212226" ||
+    canopyColor.toLowerCase() === "#18181b" ||
+    canopyColor.toLowerCase() === "#14534b" ||
+    canopyColor.toLowerCase() === "#0f766e";
+
+  // Subtle realistic weathered fabric grain & sun-bleached top gradient
+  const topFade = ctx.createLinearGradient(0, 0, 0, 512);
+  topFade.addColorStop(0, "rgba(255, 255, 255, 0.08)");
+  topFade.addColorStop(0.5, "rgba(0, 0, 0, 0)");
+  topFade.addColorStop(1, "rgba(0, 0, 0, 0.16)");
+  ctx.fillStyle = topFade;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Fine vinyl/rexine micro-speckle
+  for (let i = 0; i < 1600; i++) {
+    const px = Math.random() * 512;
+    const py = Math.random() * 512;
+    ctx.fillStyle = i % 3 === 0 ? "rgba(255,255,255,0.035)" : "rgba(0,0,0,0.045)";
+    ctx.fillRect(px, py, 2, 2);
+  }
+
+  ctx.strokeStyle = isDarkCanopy ? "rgba(255,255,255,0.24)" : "rgba(28,22,12,0.34)";
   ctx.lineWidth = 3;
   ctx.setLineDash([8, 5]);
   ctx.strokeRect(24, 24, 464, 464);
   ctx.setLineDash([]);
 
-  ctx.fillStyle = isDarkCanopy ? "#FFB830" : "#18181B";
+  // Authentic stencil paint with slight wear
+  ctx.fillStyle = isDarkCanopy ? "#EAB308" : "#1B1610";
   ctx.textAlign = "center";
   ctx.font = "bold 46px sans-serif";
   ctx.fillText("NO REFUSAL", 256, 444);
@@ -265,6 +288,32 @@ export function getAutoRearBodyTexture(
 
   ctx.fillStyle = bodyColor;
   ctx.fillRect(0, 0, 512, 384);
+
+  // Subtle brushed metal vertical panel gradient & corner rivets
+  const panelGrad = ctx.createLinearGradient(0, 0, 0, 384);
+  panelGrad.addColorStop(0, "rgba(255, 255, 255, 0.12)");
+  panelGrad.addColorStop(0.55, "rgba(0, 0, 0, 0)");
+  panelGrad.addColorStop(1, "rgba(0, 0, 0, 0.28)");
+  ctx.fillStyle = panelGrad;
+  ctx.fillRect(0, 0, 512, 384);
+
+  // Authentic yellow-and-black Kolkata commercial trim pinstripe
+  ctx.fillStyle = "#EAB308";
+  ctx.fillRect(10, 186, 492, 10);
+  ctx.fillStyle = "#111827";
+  ctx.fillRect(10, 196, 492, 4);
+
+  // Subtle corner bolts
+  [[24, 24], [488, 24], [24, 360], [488, 360]].forEach(([bx, by]) => {
+    ctx.fillStyle = "#3F3F46";
+    ctx.beginPath();
+    ctx.arc(bx, by, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#E4E4E7";
+    ctx.beginPath();
+    ctx.arc(bx - 1, by - 1, 2, 0, Math.PI * 2);
+    ctx.fill();
+  });
 
   bCtx.fillStyle = "rgb(128,128,128)";
   bCtx.fillRect(0, 0, 512, 384);

@@ -140,18 +140,19 @@ export const RivalGridAuto: React.FC<{
       <mesh geometry={geos.tubGeo} castShadow>
         <meshPhysicalMaterial
           color={spec.bodyColor}
-          roughness={0.32}
-          metalness={0.25}
-          clearcoat={0.7}
+          roughness={0.26}
+          metalness={0.36}
+          clearcoat={0.86}
+          clearcoatRoughness={0.14}
         />
       </mesh>
       <mesh geometry={geos.hoodGeo} castShadow>
         <meshStandardMaterial
           map={canopyTex?.map}
           bumpMap={canopyTex?.bumpMap}
-          bumpScale={0.02}
-          color={spec.canopyColor}
-          roughness={0.82}
+          bumpScale={0.03}
+          color={canopyTex ? "#FFFFFF" : spec.canopyColor}
+          roughness={0.88}
         />
       </mesh>
       {rearTex && (
@@ -195,6 +196,7 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
   const tailLeftHaloRef = useRef<THREE.Sprite>(null);
   const tailRightHaloRef = useRef<THREE.Sprite>(null);
   const wetReflectRef = useRef<THREE.Group>(null);
+  const headlightPoolMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const gunLeftRef = useRef<THREE.Group>(null);
   const gunRightRef = useRef<THREE.Group>(null);
   const muzzleLeftRef = useRef<THREE.Mesh>(null);
@@ -329,6 +331,9 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
     if (wetReflectRef.current) {
       wetReflectRef.current.visible = Boolean(v.isWetOrNight);
     }
+    if (headlightPoolMatRef.current) {
+      headlightPoolMatRef.current.opacity = v.isWetOrNight ? 0.42 : 0.14;
+    }
 
     // Twin side-mounted gun recoil & muzzle flash when firing (F)
     const firing = Boolean(v.isFiring);
@@ -450,14 +455,15 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
       )}
 
       <group ref={chassisRef}>
-        {/* Sculpted Lower Metal Body */}
+        {/* Sculpted Lower Metal Body (Realistic Metallic Automotive Enamel + Clearcoat) */}
         <mesh geometry={geos.tubGeo} castShadow receiveShadow>
           <meshPhysicalMaterial
             color={autoSpec.bodyColor}
-            roughness={0.3}
-            metalness={0.26}
-            clearcoat={0.78}
-            clearcoatRoughness={0.16}
+            roughness={0.24}
+            metalness={0.38}
+            clearcoat={0.92}
+            clearcoatRoughness={0.13}
+            envMapIntensity={1.25}
           />
         </mesh>
 
@@ -468,9 +474,11 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
               <capsuleGeometry args={[0.14, 0.78, 8, 12]} />
               <meshPhysicalMaterial
                 color={autoSpec.bodyColor}
-                roughness={0.3}
-                metalness={0.24}
-                clearcoat={0.75}
+                roughness={0.24}
+                metalness={0.36}
+                clearcoat={0.9}
+                clearcoatRoughness={0.14}
+                envMapIntensity={1.25}
               />
             </mesh>
             <mesh position={[side * 0.56, 0.14, 1.18]} rotation={[0.14, 0, 0]}>
@@ -594,14 +602,15 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
           </mesh>
         </group>
 
-        {/* Sculpted Soft-Top Canopy */}
+        {/* Sculpted Soft-Top Rexine Canopy (color=#FFFFFF prevents double-multiplying baked canvas color!) */}
         <mesh geometry={geos.hoodGeo} castShadow>
           <meshStandardMaterial
             map={canopyTextures?.map}
             bumpMap={canopyTextures?.bumpMap}
-            bumpScale={0.025}
-            color={autoSpec.canopyColor}
-            roughness={0.82}
+            bumpScale={0.032}
+            color={canopyTextures ? "#FFFFFF" : autoSpec.canopyColor}
+            roughness={0.86}
+            metalness={0.04}
           />
         </mesh>
 
@@ -612,9 +621,10 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
             <meshStandardMaterial
               map={canopyTextures?.map}
               bumpMap={canopyTextures?.bumpMap}
-              bumpScale={0.022}
-              color={autoSpec.canopyColor}
-              roughness={0.84}
+              bumpScale={0.028}
+              color={canopyTextures ? "#FFFFFF" : autoSpec.canopyColor}
+              roughness={0.88}
+              metalness={0.04}
             />
           </mesh>
           <mesh position={[0, 0.09, 0.036]}>
@@ -628,20 +638,25 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
           </mesh>
         </group>
 
-        {/* Windshield */}
+        {/* Windshield + Black Rubber Gasket + Wiper Blade */}
         <mesh position={[0, 1.01, -0.82]} rotation={[-0.26, 0, 0]} castShadow>
           <boxGeometry args={[1.08, 0.56, 0.04]} />
-          <meshStandardMaterial color="#18181B" roughness={0.45} />
+          <meshStandardMaterial color="#18181B" roughness={0.62} />
         </mesh>
         <mesh position={[0, 1.02, -0.83]} rotation={[-0.26, 0, 0]}>
           <boxGeometry args={[0.92, 0.42, 0.05]} />
           <meshPhysicalMaterial
             color="#BAE6FD"
-            roughness={0.08}
+            roughness={0.06}
+            metalness={0.1}
             transparent
-            opacity={0.45}
+            opacity={0.42}
             clearcoat={1}
           />
+        </mesh>
+        <mesh position={[0.08, 0.88, -0.86]} rotation={[-0.26, 0, 0.42]}>
+          <boxGeometry args={[0.024, 0.36, 0.02]} />
+          <meshStandardMaterial color="#09090B" roughness={0.5} />
         </mesh>
 
         {/* Canopy Support Struts */}
@@ -799,6 +814,20 @@ export const PlayerAuto: React.FC<PlayerAutoProps> = ({ visualRef, autoSpec }) =
           </mesh>
         </group>
       </group>
+
+      {/* Ground Headlight Projection Pool Ahead of Auto (pops brightly at Night & Rain!) */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.021, -5.2]}>
+        <planeGeometry args={[3.4, 7.6]} />
+        <meshBasicMaterial
+          ref={headlightPoolMatRef}
+          map={amberHaloTex ?? undefined}
+          color={autoSpec.accentGlow}
+          transparent
+          opacity={0.14}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+        />
+      </mesh>
 
       {/* Three Sculpted Tires & Rims */}
       <group ref={frontSteerRef} position={[0, 0.22, -0.96]}>

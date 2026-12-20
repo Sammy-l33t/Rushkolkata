@@ -420,14 +420,14 @@ const AmbassadorTaxiMesh: React.FC<{ entity: ObstacleEntity }> = ({ entity }) =>
         <meshBasicMaterial color="#050507" transparent opacity={0.46} />
       </mesh>
 
-      {/* Sculpted Glossy Canary-Yellow Hindustan Ambassador Body */}
+      {/* Sculpted Glossy Kolkata Yellow Hindustan Ambassador Body */}
       <mesh geometry={geos.ambyGeo} castShadow receiveShadow>
         <meshPhysicalMaterial
-          color="#EAB308"
-          roughness={0.28}
-          metalness={0.22}
-          clearcoat={0.85}
-          clearcoatRoughness={0.14}
+          color="#D99B16"
+          roughness={0.24}
+          metalness={0.3}
+          clearcoat={0.92}
+          clearcoatRoughness={0.12}
         />
       </mesh>
 

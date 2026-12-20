@@ -183,6 +183,8 @@ export const KolkataAutoRushGame: React.FC = () => {
   const [activeTab, setActiveTab] = useState<HomeTab>("race");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dailyModalOpen, setDailyModalOpen] = useState(false);
+  const [trackName, setTrackName] = useState(() => audioEngine.getCurrentTrackInfo().title);
+  const [trackToast, setTrackToast] = useState<string | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(() =>
     makeInitialHud(progress.selectedTrackId)
   );
@@ -258,6 +260,13 @@ export const KolkataAutoRushGame: React.FC = () => {
       ...prev,
       settings: { ...prev.settings, muted: !prev.settings.muted },
     }));
+  }, []);
+
+  const handleNextTrack = useCallback(() => {
+    const info = audioEngine.nextTrack();
+    setTrackName(info.title);
+    setTrackToast(`${info.title} · ${info.vibe}`);
+    setTimeout(() => setTrackToast(null), 2600);
   }, []);
 
   const handleCycleCamera = useCallback(() => {
@@ -374,6 +383,16 @@ export const KolkataAutoRushGame: React.FC = () => {
   const handleStartRace = useCallback(() => {
     if (!sceneReady) return;
     audioEngine.init();
+    if (progress.weather === "rain") {
+      audioEngine.setTrackByIndex(3);
+    } else if (progress.timeOfDay === "night") {
+      audioEngine.setTrackByIndex(2);
+    } else if (progress.selectedTrackId === "north-gali") {
+      audioEngine.setTrackByIndex(1);
+    } else {
+      audioEngine.setTrackByIndex(0);
+    }
+    setTrackName(audioEngine.getCurrentTrackInfo().title);
     setIsPaused(false);
     setLoadingPct(8);
     setLoadingStatus(LOADING_MESSAGES[0]);
@@ -386,7 +405,7 @@ export const KolkataAutoRushGame: React.FC = () => {
       bestDistanceKm: prev.bestDistanceKm,
     }));
     setPhase("playing");
-  }, [sceneReady, progress.selectedTrackId]);
+  }, [sceneReady, progress.selectedTrackId, progress.weather, progress.timeOfDay]);
 
   const handleDismissGuide = useCallback(() => {
     audioEngine.init();
@@ -571,6 +590,7 @@ export const KolkataAutoRushGame: React.FC = () => {
 
       if (code === "KeyC" && !e.repeat) handleCycleCamera();
       if (code === "KeyM" && !e.repeat) handleToggleMute();
+      if (code === "KeyQ" && !e.repeat) handleNextTrack();
       if (code === "Escape" && !e.repeat && phase === "playing") handleTogglePause();
       if (code === "KeyR" && !e.repeat && phase === "playing") handleRestart();
 
@@ -604,6 +624,7 @@ export const KolkataAutoRushGame: React.FC = () => {
     dailyModalOpen,
     handleCycleCamera,
     handleToggleMute,
+    handleNextTrack,
     handleTogglePause,
     handleStartRace,
     handleRestart,
@@ -680,6 +701,9 @@ export const KolkataAutoRushGame: React.FC = () => {
         onOpenSettings={() => setSettingsOpen(true)}
         onCycleCamera={handleCycleCamera}
         onToggleMute={handleToggleMute}
+        onNextTrack={handleNextTrack}
+        trackName={trackName}
+        trackToast={trackToast}
         onTogglePause={handleTogglePause}
         onDismissGuide={handleDismissGuide}
         onStartRace={handleStartRace}

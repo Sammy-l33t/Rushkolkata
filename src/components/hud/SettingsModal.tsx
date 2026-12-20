@@ -334,6 +334,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ["B", "Rear View"],
                   ["R", "Reset Race"],
                   ["M", "Mute Audio"],
+                  ["Q", "Next Soundtrack"],
                 ].map(([key, action]) => (
                   <div
                     key={key}

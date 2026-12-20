@@ -666,15 +666,29 @@ const CityFlyoverAndProps: React.FC<{
               />
             </mesh>
             {(isNight || isRain || timeOfDay === "sunset") && (
-              <sprite position={[1.35, 5.9, 0]} scale={[isNight ? 4.2 : 2.6, isNight ? 4.2 : 2.6, 1]}>
-                <spriteMaterial
-                  map={haloTex}
-                  transparent
-                  opacity={isNight ? 0.65 : 0.35}
-                  blending={THREE.AdditiveBlending}
-                  depthWrite={false}
-                />
-              </sprite>
+              <>
+                <sprite position={[1.35, 5.9, 0]} scale={[isNight ? 4.2 : 2.6, isNight ? 4.2 : 2.6, 1]}>
+                  <spriteMaterial
+                    map={haloTex}
+                    transparent
+                    opacity={isNight ? 0.65 : 0.35}
+                    blending={THREE.AdditiveBlending}
+                    depthWrite={false}
+                  />
+                </sprite>
+                {/* Warm streetlamp reflection pool on asphalt (Night & Rain!) */}
+                <mesh rotation={[-Math.PI / 2, 0, 0]} position={[2.25, 0.02, 0]}>
+                  <planeGeometry args={[isNight ? 4.8 : 3.4, isNight ? 6.2 : 4.2]} />
+                  <meshBasicMaterial
+                    map={haloTex}
+                    color="#FDE68A"
+                    transparent
+                    opacity={isNight ? (isRain ? 0.36 : 0.24) : 0.12}
+                    blending={THREE.AdditiveBlending}
+                    depthWrite={false}
+                  />
+                </mesh>
+              </>
             )}
           </group>
         </group>
@@ -1090,6 +1104,7 @@ const SkyDome: React.FC<{
       uSunColor: { value: new THREE.Color("#FFE4B5") },
       uSunDir: { value: new THREE.Vector3(0.32, 0.22, -0.92).normalize() },
       uSunStrength: { value: 1.0 },
+      uStarStrength: { value: 0.0 },
     }),
     []
   );
@@ -1105,12 +1120,14 @@ const SkyDome: React.FC<{
       uniforms.uSunColor.value.set("#FFF7D6");
       uniforms.uSunDir.value.set(0.38, 0.34, -0.86).normalize();
       uniforms.uSunStrength.value = isRain ? 0.25 : 0.9;
+      uniforms.uStarStrength.value = 0.0;
     } else if (timeOfDay === "night") {
       uniforms.uZenith.value.set("#040612");
       uniforms.uHorizon.value.set(isRain ? "#10172A" : "#1D1B3B");
       uniforms.uSunColor.value.set("#6366F1");
       uniforms.uSunDir.value.set(-0.25, 0.45, -0.85).normalize();
       uniforms.uSunStrength.value = isRain ? 0.08 : 0.16;
+      uniforms.uStarStrength.value = isRain ? 0.0 : 0.9;
     } else {
       // Iconic autorush.autos Sunset!
       uniforms.uZenith.value.set(isRain ? "#313B5E" : "#446AA3");
@@ -1118,6 +1135,7 @@ const SkyDome: React.FC<{
       uniforms.uSunColor.value.set("#FFD28A");
       uniforms.uSunDir.value.set(0.28, 0.16, -0.94).normalize();
       uniforms.uSunStrength.value = isRain ? 0.2 : 1.05;
+      uniforms.uStarStrength.value = 0.0;
     }
   });
 
@@ -1142,14 +1160,26 @@ const SkyDome: React.FC<{
           uniform vec3 uSunColor;
           uniform vec3 uSunDir;
           uniform float uSunStrength;
+          uniform float uStarStrength;
           varying vec3 vWorldDir;
+          float starHash(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+          }
           void main() {
-            float h = clamp(vWorldDir.y * 1.15 + 0.08, 0.0, 1.0);
+            vec3 dir = normalize(vWorldDir);
+            float h = clamp(dir.y * 1.15 + 0.08, 0.0, 1.0);
             vec3 col = mix(uHorizon, uZenith, pow(h, 0.62));
-            float sunDot = max(dot(normalize(vWorldDir), uSunDir), 0.0);
+            float sunDot = max(dot(dir, uSunDir), 0.0);
             float halo = pow(sunDot, 10.0) * 0.45 * uSunStrength;
             float disc = smoothstep(0.992, 0.997, sunDot) * 1.35 * uSunStrength;
             col += uSunColor * (halo + disc);
+            if (uStarStrength > 0.01 && dir.y > 0.08) {
+              vec2 uv = floor(vec2(atan(dir.z, dir.x) * 42.0, dir.y * 92.0));
+              float n = starHash(uv);
+              if (n > 0.986) {
+                col += vec3(0.9, 0.94, 1.0) * smoothstep(0.08, 0.32, dir.y) * uStarStrength * 0.85;
+              }
+            }
             gl_FragColor = vec4(col, 1.0);
           }
         `}
@@ -1184,6 +1214,7 @@ const RainStreaks: React.FC<{ playerZRef: React.MutableRefObject<number> }> = ({
     if (!mesh) return;
     const dt = Math.min(0.05, rawDelta);
     const pz = playerZRef.current;
+    const { elevation } = getZoneStateAtDistance(Math.max(0, -pz));
     for (let i = 0; i < count; i++) {
       const d = drops[i];
       d.y -= d.speed * dt;
@@ -1192,7 +1223,7 @@ const RainStreaks: React.FC<{ playerZRef: React.MutableRefObject<number> }> = ({
         d.y = 16 + Math.random() * 4;
         d.x = (Math.random() - 0.5) * 34;
       }
-      dummy.position.set(d.x, d.y, pz + d.zOff);
+      dummy.position.set(d.x, elevation + d.y, pz + d.zOff);
       dummy.rotation.set(0.18, 0, -0.14);
       dummy.scale.set(1, d.len, 1);
       dummy.updateMatrix();
@@ -1427,6 +1458,8 @@ export const KolkataEnvironment: React.FC<KolkataEnvironmentProps> = ({
         castShadow={highDetail}
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
+        shadow-normalBias={0.04}
+        shadow-bias={-0.0005}
       />
       <hemisphereLight
         args={[

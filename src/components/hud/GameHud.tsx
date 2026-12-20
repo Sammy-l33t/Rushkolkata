@@ -23,6 +23,7 @@ import {
   RotateCcw,
   Settings,
   ShieldAlert,
+  SkipForward,
   SlidersHorizontal,
   Star,
   Sun,
@@ -80,6 +81,9 @@ interface GameHudProps {
   onOpenSettings: () => void;
   onCycleCamera: () => void;
   onToggleMute: () => void;
+  onNextTrack: () => void;
+  trackName: string;
+  trackToast: string | null;
   onTogglePause: () => void;
   onDismissGuide: () => void;
   onStartRace: () => void;
@@ -485,6 +489,9 @@ export const GameHud: React.FC<GameHudProps> = ({
   onOpenSettings,
   onCycleCamera,
   onToggleMute,
+  onNextTrack,
+  trackName,
+  trackToast,
   onTogglePause,
   onDismissGuide,
   onStartRace,
@@ -533,6 +540,17 @@ export const GameHud: React.FC<GameHudProps> = ({
               <Flame className="h-3.5 w-3.5 text-[#FF5E3A]" />
               <span>DAY {streakDay}</span>
               {!claimedToday && <span className="h-2 w-2 rounded-full bg-[#00E5B4]" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={onNextTrack}
+              title={`Next Track (Q): ${trackName}`}
+              className="hidden h-9 items-center gap-1.5 rounded-full border border-white/25 bg-[#0D0F22]/85 px-3 font-mono text-[11px] font-semibold text-zinc-100 hover:border-[#00E5B4] sm:flex"
+            >
+              <Music className="h-3.5 w-3.5 text-[#00E5B4]" />
+              <span className="max-w-[120px] truncate">{trackName}</span>
+              <SkipForward className="h-3 w-3 text-zinc-400" />
             </button>
 
             <button
@@ -1011,6 +1029,13 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       )}
 
+      {/* Soundtrack Toast */}
+      {trackToast && (
+        <div className="pointer-events-none fixed top-16 left-1/2 z-40 -translate-x-1/2 rounded-full border border-[#00E5B4]/55 bg-[#0D0F22]/90 px-4 py-1.5 font-mono text-xs font-semibold text-[#00E5B4] shadow-lg backdrop-blur-md">
+          ♪ {trackToast}
+        </div>
+      )}
+
       {/* Police Siren Flash */}
       {hud.policeFlash > 0.02 && (
         <div
@@ -1129,6 +1154,14 @@ export const GameHud: React.FC<GameHudProps> = ({
               className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-white/80 bg-[#141730]/85 text-white shadow-md hover:border-[#FFB830]"
             >
               <Camera className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onNextTrack}
+              title={`Next Track (Q): ${trackName}`}
+              className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-white/80 bg-[#141730]/85 text-white shadow-md hover:border-[#00E5B4]"
+            >
+              <SkipForward className="h-4 w-4" />
             </button>
             <button
               type="button"
@@ -1481,7 +1514,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               <Wind className="h-3.5 w-3.5 text-[#00E5B4]" />
               <span>Wrecks: {hud.wrecksCount}</span>
               <span>·</span>
-              <span>C: Cam · B: Rear · R: Reset</span>
+              <span>C: Cam · Q: Music · B: Rear · R: Reset</span>
             </div>
           </>
         )}

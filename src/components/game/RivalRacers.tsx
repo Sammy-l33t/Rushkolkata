@@ -111,16 +111,17 @@ const SingleRivalMesh: React.FC<{ autoId: RivalRacer["autoId"] }> = ({ autoId })
         <mesh geometry={geos.tubGeo} castShadow>
           <meshPhysicalMaterial
             color={spec.bodyColor}
-            roughness={0.32}
-            metalness={0.24}
-            clearcoat={0.7}
+            roughness={0.26}
+            metalness={0.36}
+            clearcoat={0.85}
+            clearcoatRoughness={0.14}
           />
         </mesh>
         <mesh geometry={geos.hoodGeo} castShadow>
           <meshStandardMaterial
             map={canopyTex?.map}
-            color={spec.canopyColor}
-            roughness={0.82}
+            color={canopyTex ? "#FFFFFF" : spec.canopyColor}
+            roughness={0.88}
           />
         </mesh>
         {rearTex && (
